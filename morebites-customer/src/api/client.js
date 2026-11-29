@@ -76,13 +76,23 @@ export const API_BASE = resolveApiBase();
 
 export function mediaUrl(path) {
   if (!path) return null;
+  const raw = String(path).trim();
+  if (!raw) return null;
+  if (/^(blob:|data:|file:)/i.test(raw)) return raw;
+
+  const origin = API_BASE.replace(/\/api\/?$/, "");
+  // Normalize any /storage/... URL to the active API origin so photos load reliably across LAN, emulator, and ngrok
+  const storageMatch = raw.match(/\/storage\/.+$/);
+  if (storageMatch && origin) {
+    return `${origin}${storageMatch[0]}`;
+  }
+
   const host = pcHost();
-  let resolved = String(path);
+  let resolved = raw;
   if (host && /^(https?:\/\/)(localhost|127\.0\.0\.1)(:\d+)?/i.test(resolved)) {
     resolved = resolved.replace(/^(https?:\/\/)(localhost|127\.0\.0\.1)/i, `$1${host}`);
   }
-  if (/^(https?:|blob:|data:|file:)/i.test(resolved)) return resolved;
-  const origin = API_BASE.replace(/\/api\/?$/, "");
+  if (/^https?:/i.test(resolved)) return resolved;
   return `${origin}/${resolved.replace(/^\//, "")}`;
 }
 

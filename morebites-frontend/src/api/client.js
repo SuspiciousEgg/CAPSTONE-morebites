@@ -1,6 +1,21 @@
 import axios from 'axios'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api'
+const API_ORIGIN = API_URL.replace(/\/api\/?$/, '')
+
+export function resolveMediaUrl(url) {
+  if (!url) return null
+  const raw = String(url).trim()
+  if (!raw) return null
+  if (raw.startsWith('data:') || raw.startsWith('blob:')) return raw
+  // Normalize /storage/... paths to active API origin (works across localhost, LAN, and ngrok)
+  const storageMatch = raw.match(/\/storage\/.+$/)
+  if (storageMatch && API_ORIGIN) {
+    return `${API_ORIGIN}${storageMatch[0]}`
+  }
+  if (/^https?:\/\//i.test(raw)) return raw
+  return `${API_ORIGIN}/${raw.replace(/^\//, '')}`
+}
 
 const api = axios.create({
   baseURL: API_URL,

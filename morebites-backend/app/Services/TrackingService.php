@@ -494,6 +494,7 @@ class TrackingService
                     'phone' => $order->driver?->phone ?: '+63 912 345 6789',
                     'driver_photo' => $order->driver?->photo ? Media::url($order->driver->photo) : null,
                     'rider_photo' => $order->driver?->photo ? Media::url($order->driver->photo) : null,
+                    'proof_of_delivery' => $payload['proof_of_delivery'] ?? Media::url($order->proof_of_delivery),
                     'reported_issues' => $order->reportedIssues(),
                     'customer' => $payload['customer'],
                     'customer_phone' => $order->customer?->phone ?: '',

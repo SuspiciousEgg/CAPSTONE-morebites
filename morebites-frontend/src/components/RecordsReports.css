@@ -1323,6 +1323,27 @@
   box-shadow: 0 0 0 3px rgba(255, 165, 0, 0.12);
 }
 
+.reports-proof-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid #FED7AA;
+  background: #FFF7ED;
+  color: #C2410C;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.reports-proof-btn:hover {
+  background: #FFEDD5;
+  border-color: #FDBA74;
+}
+
 /* Responsive Breakpoints */
 @media (max-width: 1024px) {
   .reports-stats-grid {

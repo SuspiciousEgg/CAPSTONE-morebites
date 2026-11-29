@@ -49,6 +49,7 @@
         }
       ],
       "expo-font",
+      "expo-asset",
       [
         "expo-location",
         {

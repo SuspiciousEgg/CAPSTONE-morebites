@@ -48,6 +48,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Image,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -58,7 +60,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { captureRef } from "react-native-view-shot";
-import { customerApi } from "../../src/api/client";
+import { customerApi, mediaUrl } from "../../src/api/client";
 import { feesFromOrder } from "../../src/api/fees";
 import { useCart } from "../../src/context/CartContext";
 
@@ -394,6 +396,7 @@ export default function ReceiptScreen() {
   const [orderData, setOrderData] = useState(initialOrder);
   const [fetching, setFetching] = useState(Boolean(dbId));
   const [sharing, setSharing] = useState(false);
+  const [proofLightboxOpen, setProofLightboxOpen] = useState(false);
   const receiptCaptureRef = useRef(null);
 
   const loadFullOrder = useCallback(async () => {
@@ -723,7 +726,72 @@ export default function ReceiptScreen() {
             <View style={styles.divider} />
             <SummaryRow label="Total Amount Paid" value={total} prominent />
           </View>
+
+          {mediaUrl(orderData?.proof_of_delivery) ? (
+            <View style={styles.proofCard}>
+              <Text style={styles.sectionTitle}>Proof of Delivery</Text>
+              <Pressable
+                style={styles.proofImageWrap}
+                onPress={() => setProofLightboxOpen(true)}
+              >
+                <Image
+                  source={{ uri: mediaUrl(orderData.proof_of_delivery) }}
+                  style={styles.proofImage}
+                  resizeMode="cover"
+                />
+                <View style={styles.proofZoomPill}>
+                  <Ionicons name="expand-outline" size={13} color="#FFFFFF" />
+                  <Text style={styles.proofZoomPillText}>Tap to view full photo</Text>
+                </View>
+              </Pressable>
+              <Text style={styles.proofCaption}>
+                Photo uploaded by {riderName}
+                {paymentConfirmedLabel && paymentConfirmedLabel !== "—"
+                  ? ` · ${paymentConfirmedLabel}`
+                  : ""}
+              </Text>
+            </View>
+          ) : null}
         </View>
+
+        <Modal
+          visible={proofLightboxOpen && Boolean(mediaUrl(orderData?.proof_of_delivery))}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setProofLightboxOpen(false)}
+        >
+          <View style={styles.lightboxOverlay}>
+            <SafeAreaView style={styles.lightboxSafe}>
+              <View style={styles.lightboxHeader}>
+                <View style={{ flex: 1, paddingRight: 12 }}>
+                  <Text style={styles.lightboxTitle}>Proof of Delivery · {orderId}</Text>
+                  <Text style={styles.lightboxSub}>
+                    Uploaded by {riderName}
+                    {paymentConfirmedLabel && paymentConfirmedLabel !== "—"
+                      ? ` · ${paymentConfirmedLabel}`
+                      : ""}
+                  </Text>
+                </View>
+                <Pressable
+                  style={styles.lightboxCloseBtn}
+                  onPress={() => setProofLightboxOpen(false)}
+                  hitSlop={10}
+                >
+                  <Ionicons name="close" size={22} color="#FFFFFF" />
+                </Pressable>
+              </View>
+              <View style={styles.lightboxImageWrap}>
+                {mediaUrl(orderData?.proof_of_delivery) ? (
+                  <Image
+                    source={{ uri: mediaUrl(orderData.proof_of_delivery) }}
+                    style={styles.lightboxImage}
+                    resizeMode="contain"
+                  />
+                ) : null}
+              </View>
+            </SafeAreaView>
+          </View>
+        </Modal>
 
         <Pressable
           style={[styles.shareButton, sharing && styles.buttonDisabled]}
@@ -1044,5 +1112,92 @@ const styles = StyleSheet.create({
     fontFamily: FONT,
     fontSize: 17,
     fontWeight: "700",
+  },
+  proofCard: {
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    borderRadius: 14,
+    padding: 16,
+    marginTop: 14,
+  },
+  proofImageWrap: {
+    position: "relative",
+    borderRadius: 10,
+    overflow: "hidden",
+    backgroundColor: "#F3F4F6",
+  },
+  proofImage: {
+    width: "100%",
+    height: 210,
+    backgroundColor: "#F3F4F6",
+  },
+  proofZoomPill: {
+    position: "absolute",
+    right: 10,
+    bottom: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: "rgba(15, 23, 42, 0.78)",
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  proofZoomPillText: {
+    color: "#FFFFFF",
+    fontFamily: FONT,
+    fontSize: 11,
+    fontWeight: "600",
+  },
+  proofCaption: {
+    color: "#6B7280",
+    fontFamily: FONT,
+    fontSize: 12,
+    marginTop: 10,
+  },
+  lightboxOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.94)",
+  },
+  lightboxSafe: {
+    flex: 1,
+  },
+  lightboxHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  lightboxTitle: {
+    color: "#FFFFFF",
+    fontFamily: FONT,
+    fontSize: 16,
+    fontWeight: "700",
+  },
+  lightboxSub: {
+    color: "#D1D5DB",
+    fontFamily: FONT,
+    fontSize: 12,
+    marginTop: 2,
+  },
+  lightboxCloseBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: "rgba(255, 255, 255, 0.16)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  lightboxImageWrap: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 12,
+  },
+  lightboxImage: {
+    width: "100%",
+    height: "100%",
   },
 });

@@ -43,7 +43,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { customerApi } from "../../../src/api/client";
+import { customerApi, mediaUrl } from "../../../src/api/client";
 import { feesFromOrder } from "../../../src/api/fees";
 
 const FONT = "Plus Jakarta Sans";
@@ -81,10 +81,15 @@ function StatusIndicator({ status, prepLabel }) {
   );
 }
 
-function OrderCard({ order, onViewDetails }) {
+function OrderCard({ order, onViewDetails, onViewProof }) {
   const canTrack =
     TRACKABLE_STATUSES.includes(order.status) ||
     (!["Delivered", "Completed", "Cancelled"].includes(order.status) && Boolean(order.status));
+  const proofUri = mediaUrl(order.proof_of_delivery);
+  const showProofBtn =
+    !canTrack &&
+    ["Delivered", "Completed"].includes(order.status) &&
+    Boolean(proofUri);
 
   return (
     <View style={styles.orderCard}>
@@ -113,7 +118,7 @@ function OrderCard({ order, onViewDetails }) {
 
       <View style={styles.actionRow}>
         <Pressable
-          style={[styles.detailsButton, canTrack && styles.detailsButtonHalf]}
+          style={[styles.detailsButton, (canTrack || showProofBtn) && styles.detailsButtonHalf]}
           onPress={() => onViewDetails(order)}
         >
           <Text style={styles.detailsButtonText}>View Details</Text>
@@ -134,6 +139,14 @@ function OrderCard({ order, onViewDetails }) {
           >
             <Ionicons name="location-outline" size={16} color="#FFFFFF" />
             <Text style={styles.trackButtonText}>Track</Text>
+          </Pressable>
+        ) : showProofBtn ? (
+          <Pressable
+            style={styles.proofQuickButton}
+            onPress={() => onViewProof(order)}
+          >
+            <Ionicons name="camera-outline" size={16} color={PRIMARY} />
+            <Text style={styles.proofQuickButtonText}>Delivery Photo</Text>
           </Pressable>
         ) : null}
       </View>
@@ -197,7 +210,7 @@ function SummaryRow({ label, value, total, discount }) {
   );
 }
 
-function OrderDetailsModal({ visible, order, onClose }) {
+function OrderDetailsModal({ visible, order, onClose, onViewProof }) {
   if (!order) return null;
 
   const { deliveryFee, serviceFee } = feesFromOrder(order);
@@ -373,18 +386,27 @@ function OrderDetailsModal({ visible, order, onClose }) {
             {["Delivered", "Completed"].includes(order.status) ? (
               <>
                 <Text style={styles.sectionTitle}>Proof of Delivery</Text>
-                {order.proof_of_delivery ? (
-                  <View style={styles.proofCard}>
-                    <Image
-                      source={{ uri: order.proof_of_delivery }}
-                      style={styles.proofImage}
-                      resizeMode="cover"
-                    />
+                {mediaUrl(order.proof_of_delivery) ? (
+                  <Pressable
+                    style={styles.proofCard}
+                    onPress={() => onViewProof?.(order)}
+                  >
+                    <View style={styles.proofImageWrap}>
+                      <Image
+                        source={{ uri: mediaUrl(order.proof_of_delivery) }}
+                        style={styles.proofImage}
+                        resizeMode="cover"
+                      />
+                      <View style={styles.proofZoomPill}>
+                        <Ionicons name="expand-outline" size={13} color="#FFFFFF" />
+                        <Text style={styles.proofZoomPillText}>Tap to view full photo</Text>
+                      </View>
+                    </View>
                     <Text style={styles.proofCaption}>
-                      Photo sent by your rider
+                      Photo sent by {order.driver || "your rider"}
                       {order.delivered_at_label ? ` · ${order.delivered_at_label}` : ""}
                     </Text>
-                  </View>
+                  </Pressable>
                 ) : (
                   <View style={styles.proofEmpty}>
                     <Ionicons name="image-outline" size={22} color="#9CA3AF" />
@@ -779,6 +801,8 @@ export default function OrdersScreen() {
       ? orders
       : orders.filter((order) => order.date && new Date(order.date) >= thirtyDaysAgo);
 
+  const [proofOrder, setProofOrder] = useState(null);
+
   const openDetails = (order) => {
     setSelectedOrder(order);
     setDetailsVisible(true);
@@ -787,6 +811,11 @@ export default function OrdersScreen() {
   const closeDetails = () => {
     setDetailsVisible(false);
     setSelectedOrder(null);
+  };
+
+  const openProof = (order) => {
+    setDetailsVisible(false);
+    setProofOrder(order);
   };
 
   return (
@@ -847,13 +876,62 @@ export default function OrdersScreen() {
       ) : (
         <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
           {visibleOrders.map((order) => (
-            <OrderCard key={order.db_id || order.id} order={order} onViewDetails={openDetails} />
+            <OrderCard
+              key={order.db_id || order.id}
+              order={order}
+              onViewDetails={openDetails}
+              onViewProof={openProof}
+            />
           ))}
           <EndOfHistory />
         </ScrollView>
       )}
 
-      <OrderDetailsModal visible={detailsVisible} order={selectedOrder} onClose={closeDetails} />
+      <OrderDetailsModal
+        visible={detailsVisible}
+        order={selectedOrder}
+        onClose={closeDetails}
+        onViewProof={openProof}
+      />
+
+      <Modal
+        visible={Boolean(proofOrder && mediaUrl(proofOrder.proof_of_delivery))}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setProofOrder(null)}
+      >
+        <View style={styles.lightboxOverlay}>
+          <SafeAreaView style={styles.lightboxSafe}>
+            <View style={styles.lightboxHeader}>
+              <View style={{ flex: 1, paddingRight: 12 }}>
+                <Text style={styles.lightboxTitle}>
+                  Proof of Delivery {proofOrder?.id ? `· ${proofOrder.id}` : ""}
+                </Text>
+                <Text style={styles.lightboxSub}>
+                  Uploaded by {proofOrder?.driver || "your rider"}
+                  {proofOrder?.delivered_at_label ? ` · ${proofOrder.delivered_at_label}` : ""}
+                </Text>
+              </View>
+              <Pressable
+                style={styles.lightboxCloseBtn}
+                onPress={() => setProofOrder(null)}
+                hitSlop={10}
+              >
+                <Ionicons name="close" size={22} color="#FFFFFF" />
+              </Pressable>
+            </View>
+            <View style={styles.lightboxImageWrap}>
+              {proofOrder && mediaUrl(proofOrder.proof_of_delivery) ? (
+                <Image
+                  source={{ uri: mediaUrl(proofOrder.proof_of_delivery) }}
+                  style={styles.lightboxImage}
+                  resizeMode="contain"
+                />
+              ) : null}
+            </View>
+          </SafeAreaView>
+        </View>
+      </Modal>
 
       <NotificationsModal
         visible={notificationsVisible}
@@ -1142,12 +1220,97 @@ const styles = StyleSheet.create({
   proofCard: {
     backgroundColor: "#FAFAFA",
     borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
     overflow: "hidden",
+  },
+  proofImageWrap: {
+    position: "relative",
   },
   proofImage: {
     backgroundColor: "#F3F4F6",
     height: 220,
     width: "100%",
+  },
+  proofZoomPill: {
+    position: "absolute",
+    right: 10,
+    bottom: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: "rgba(15, 23, 42, 0.78)",
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  proofZoomPillText: {
+    color: "#FFFFFF",
+    fontFamily: FONT,
+    fontSize: 11,
+    fontWeight: "600",
+  },
+  proofQuickButton: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: "#FFF7ED",
+    borderWidth: 1,
+    borderColor: "#FED7AA",
+  },
+  proofQuickButtonText: {
+    color: PRIMARY,
+    fontFamily: FONT,
+    fontSize: 13.5,
+    fontWeight: "700",
+  },
+  lightboxOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.94)",
+  },
+  lightboxSafe: {
+    flex: 1,
+  },
+  lightboxHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  lightboxTitle: {
+    color: "#FFFFFF",
+    fontFamily: FONT,
+    fontSize: 16,
+    fontWeight: "700",
+  },
+  lightboxSub: {
+    color: "#D1D5DB",
+    fontFamily: FONT,
+    fontSize: 12,
+    marginTop: 2,
+  },
+  lightboxCloseBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: "rgba(255, 255, 255, 0.16)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  lightboxImageWrap: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 12,
+  },
+  lightboxImage: {
+    width: "100%",
+    height: "100%",
   },
   proofCaption: {
     color: "#6B7280",

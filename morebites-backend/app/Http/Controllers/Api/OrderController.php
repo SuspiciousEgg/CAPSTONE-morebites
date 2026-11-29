@@ -42,7 +42,7 @@ class OrderController extends Controller
      */
     public function index(Request $request)
     {
-        $query = Order::query()->with('items')->latest();
+        $query = Order::query()->with(['items', 'driver'])->latest();
 
         if ($status = $request->query('status')) {
             if ($status !== 'All') {
@@ -519,6 +519,9 @@ class OrderController extends Controller
             'late_discount' => (float) ($o->late_discount ?? 0),
             'created_at' => $o->created_at?->toIso8601String(),
             'delivered_at' => $o->delivered_at?->toIso8601String(),
+            'delivered_at_label' => \App\Support\ManilaTime::format($o->delivered_at, 'M j, Y · g:i A'),
+            'driver_name' => $o->driver?->name,
+            'proof_of_delivery' => \App\Support\Media::url($o->proof_of_delivery),
             'reported_issues' => $o->reportedIssues(),
         ];
     }

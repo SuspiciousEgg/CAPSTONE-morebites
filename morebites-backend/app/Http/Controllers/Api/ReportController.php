@@ -78,6 +78,7 @@ class ReportController extends Controller
                 'payment' => $o->payment_method ?: 'COD',
                 'status' => $o->status ?: 'Preparing',
                 'cancellation_reason' => $o->cancellation_reason,
+                'proof_of_delivery' => \App\Support\Media::url($o->proof_of_delivery),
             ];
         })->values();
 
@@ -165,6 +166,7 @@ class ReportController extends Controller
                     'order_type' => $o->order_type,
                     'reported_issues' => $issues,
                     'remarks' => $remarks,
+                    'proof_of_delivery' => \App\Support\Media::url($o->proof_of_delivery),
                 ];
             })->values();
 

@@ -2051,3 +2051,115 @@
   color: #7F1D1D;
   line-height: 1.35;
 }
+
+/* Proof of Delivery Button & Order Details Preview */
+.om-proof-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 8px;
+  border: 1px solid #FED7AA;
+  background: #FFF7ED;
+  color: #C2410C;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.om-proof-action-btn:hover {
+  background: #FFEDD5;
+  border-color: #FDBA74;
+}
+
+.om-proof-section {
+  padding: 14px 24px 16px;
+  border-top: 1px solid #EDEDED;
+}
+
+.om-proof-heading {
+  margin: 0 0 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #6B7280;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.om-proof-heading svg {
+  color: #EA580C;
+}
+
+.om-proof-card {
+  border: 1px solid #E5E7EB;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #F9FAFB;
+}
+
+.om-proof-thumb-btn {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: #0F172A;
+  cursor: zoom-in;
+  overflow: hidden;
+}
+
+.om-proof-thumb {
+  display: block;
+  width: 100%;
+  max-height: 210px;
+  object-fit: cover;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.om-proof-thumb-btn:hover .om-proof-thumb {
+  transform: scale(1.02);
+  opacity: 0.92;
+}
+
+.om-proof-zoom-pill {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.78);
+  color: #FFFFFF;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.om-proof-caption {
+  padding: 9px 12px;
+  font-size: 12px;
+  color: #4B5563;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.om-proof-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #F9FAFB;
+  border: 1px dashed #D1D5DB;
+  color: #6B7280;
+  font-size: 12.5px;
+}

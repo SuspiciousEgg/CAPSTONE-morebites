@@ -10,10 +10,13 @@ import {
   LuChevronLeft,
   LuChevronRight,
   LuTriangleAlert,
+  LuCamera,
+  LuZoomIn,
 } from 'react-icons/lu'
-import { dispatchApi } from '../api/client'
+import { dispatchApi, resolveMediaUrl } from '../api/client'
 import FleetMap from './FleetMap'
 import EmptyState from './EmptyState'
+import ProofPhotoModal from './ProofPhotoModal'
 import { TableRowsSkeleton } from './Skeleton'
 import './DispatchManagement.css'
 
@@ -103,6 +106,7 @@ export default function DispatchManagement({ focusOrder = null, onFocusOrderHand
   const [selectedRider, setSelectedRider] = useState(null)
   const [assigning, setAssigning] = useState(false)
   const [viewDelivery, setViewDelivery] = useState(null)
+  const [proofPreview, setProofPreview] = useState(null)
   const [focusId, setFocusId] = useState(null)
   const [showMapModal, setShowMapModal] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -877,6 +881,34 @@ export default function DispatchManagement({ focusOrder = null, onFocusOrderHand
                 </div>
               </div>
             )}
+            {viewDelivery.proof_of_delivery && (
+              <div style={{ padding: '12px 24px 16px', borderTop: '1px solid #EDEDED' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, fontWeight: 700, color: '#6B7280', textTransform: 'uppercase', marginBottom: 8 }}>
+                  <LuCamera size={14} style={{ color: '#EA580C' }} /> Proof of Delivery
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setProofPreview({
+                      url: viewDelivery.proof_of_delivery,
+                      orderId: viewDelivery.id,
+                      customer: viewDelivery.customer,
+                      rider: viewDelivery.name || viewDelivery.driver,
+                    })
+                  }
+                  style={{ position: 'relative', display: 'block', width: '100%', padding: 0, border: '1px solid #E5E7EB', borderRadius: 10, overflow: 'hidden', background: '#0F172A', cursor: 'zoom-in' }}
+                >
+                  <img
+                    src={resolveMediaUrl(viewDelivery.proof_of_delivery)}
+                    alt={`Proof of delivery for ${viewDelivery.id}`}
+                    style={{ display: 'block', width: '100%', maxHeight: 190, objectFit: 'cover' }}
+                  />
+                  <span style={{ position: 'absolute', right: 10, bottom: 10, display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 10px', borderRadius: 999, background: 'rgba(15, 23, 42, 0.78)', color: '#FFFFFF', fontSize: 11.5, fontWeight: 600 }}>
+                    <LuZoomIn size={13} /> Click to enlarge
+                  </span>
+                </button>
+              </div>
+            )}
             <div className="dp-modal-foot">
               <button
                 type="button"
@@ -889,6 +921,8 @@ export default function DispatchManagement({ focusOrder = null, onFocusOrderHand
           </div>
         </div>
       )}
+
+      <ProofPhotoModal proof={proofPreview} onClose={() => setProofPreview(null)} />
     </div>
   )
 }

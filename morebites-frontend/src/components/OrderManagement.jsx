@@ -13,12 +13,16 @@ import {
   LuX,
   LuEllipsis,
   LuTriangleAlert,
+  LuCamera,
+  LuZoomIn,
+  LuImageOff,
 } from 'react-icons/lu'
-import { ordersApi } from '../api/client'
+import { ordersApi, resolveMediaUrl } from '../api/client'
 import { RowActionMenuPopup, useRowActionMenu } from './RowActionMenu'
 import EmptyState from './EmptyState'
 import CustomSelect from './CustomSelect'
 import PaginationControls from './PaginationControls'
+import ProofPhotoModal from './ProofPhotoModal'
 import { StatCardsSkeleton, TableRowsSkeleton } from './Skeleton'
 import {
   formatManilaDateTime,
@@ -1176,6 +1180,7 @@ export default function OrderManagement({ onDispatchOrder } = {}) {
   const [saving, setSaving] = useState(false)
   const { menuRef, menu: rowMenu, toggleMenu, closeMenu: closeRowMenu } = useRowActionMenu()
   const [viewOrder, setViewOrder] = useState(null)
+  const [proofPreview, setProofPreview] = useState(null)
   const [cancelTarget, setCancelTarget] = useState(null)
   const [cancelling, setCancelling] = useState(false)
   const [updatingOrderId, setUpdatingOrderId] = useState(null)
@@ -1670,6 +1675,28 @@ export default function OrderManagement({ onDispatchOrder } = {}) {
                               )}
                             </button>
                           )}
+                          {!['Confirm', 'Mark Ready', 'Complete', 'Dispatch'].includes(effectiveAction) &&
+                            o.proof_of_delivery && (
+                              <button
+                                type="button"
+                                className="om-proof-action-btn"
+                                onClick={() =>
+                                  setProofPreview({
+                                    url: o.proof_of_delivery,
+                                    orderId: o.id,
+                                    customer: o.customer,
+                                    rider: o.driver_name,
+                                    deliveredAt:
+                                      o.delivered_at_label ||
+                                      (o.delivered_at ? formatManilaDateTime(o.delivered_at) : null),
+                                  })
+                                }
+                                title="View proof of delivery photo uploaded by rider"
+                              >
+                                <LuCamera size={13} />
+                                <span>View Photo</span>
+                              </button>
+                            )}
                           <button
                             type="button"
                             className="om-more-btn"
@@ -1742,6 +1769,25 @@ export default function OrderManagement({ onDispatchOrder } = {}) {
           >
             View Order Details
           </button>
+          {rowMenuOrder.proof_of_delivery && (
+            <button
+              type="button"
+              onClick={() => {
+                setProofPreview({
+                  url: rowMenuOrder.proof_of_delivery,
+                  orderId: rowMenuOrder.id,
+                  customer: rowMenuOrder.customer,
+                  rider: rowMenuOrder.driver_name,
+                  deliveredAt:
+                    rowMenuOrder.delivered_at_label ||
+                    (rowMenuOrder.delivered_at ? formatManilaDateTime(rowMenuOrder.delivered_at) : null),
+                })
+                closeRowMenu()
+              }}
+            >
+              View Delivery Photo
+            </button>
+          )}
           {!['Completed', 'Cancelled'].includes(rowMenuOrder.status) && (
             <button
               type="button"
@@ -1925,6 +1971,62 @@ export default function OrderManagement({ onDispatchOrder } = {}) {
               </div>
             )}
 
+            {(viewOrder.proof_of_delivery ||
+              (viewOrder.type === 'Online Order' &&
+                ['Completed', 'Delivered'].includes(viewOrder.status))) && (
+              <div className="om-proof-section">
+                <div className="om-proof-heading">
+                  <LuCamera size={14} /> Proof of Delivery
+                </div>
+                {viewOrder.proof_of_delivery ? (
+                  <div className="om-proof-card">
+                    <button
+                      type="button"
+                      className="om-proof-thumb-btn"
+                      onClick={() =>
+                        setProofPreview({
+                          url: viewOrder.proof_of_delivery,
+                          orderId: viewOrder.id,
+                          customer: viewOrder.customer,
+                          rider: viewOrder.driver_name,
+                          deliveredAt:
+                            viewOrder.delivered_at_label ||
+                            (viewOrder.delivered_at
+                              ? formatManilaDateTime(viewOrder.delivered_at)
+                              : null),
+                        })
+                      }
+                    >
+                      <img
+                        src={resolveMediaUrl(viewOrder.proof_of_delivery)}
+                        alt={`Proof of delivery for ${viewOrder.id}`}
+                        className="om-proof-thumb"
+                      />
+                      <span className="om-proof-zoom-pill">
+                        <LuZoomIn size={13} /> Click to enlarge
+                      </span>
+                    </button>
+                    <div className="om-proof-caption">
+                      <span>
+                        Uploaded by <strong>{viewOrder.driver_name || 'Delivery Rider'}</strong>
+                      </span>
+                      {(viewOrder.delivered_at_label || viewOrder.delivered_at) && (
+                        <span>
+                          {viewOrder.delivered_at_label ||
+                            formatManilaDateTime(viewOrder.delivered_at)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="om-proof-empty">
+                    <LuImageOff size={16} />
+                    <span>No delivery photo was uploaded for this order.</span>
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="om-detail-foot">
               <button
                 type="button"
@@ -1937,6 +2039,8 @@ export default function OrderManagement({ onDispatchOrder } = {}) {
           </div>
         </div>
       )}
+
+      <ProofPhotoModal proof={proofPreview} onClose={() => setProofPreview(null)} />
     </div>
   )
 }
