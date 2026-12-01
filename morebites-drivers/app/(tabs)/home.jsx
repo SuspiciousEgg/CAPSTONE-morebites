@@ -18,7 +18,13 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { authStorage, driverApi, onSessionTerminated } from "../../src/api/client";
 
 const FONT = "Plus Jakarta Sans";
-const STATUS_OPTIONS = ["All", "Assigned", "Picked Up", "Out for Delivery"];
+const STATUS_OPTIONS = [
+  "All",
+  "Assigned",
+  "Picked Up",
+  "Out for Delivery",
+  "No-Show Pending",
+];
 const SORT_OPTIONS = ["Newest", "Distance", "Amount"];
 
 /**
@@ -235,7 +241,8 @@ export default function HomeScreen() {
         (order) =>
           order.status !== "Delivered" &&
           order.status !== "Completed" &&
-          order.status !== "Cancelled",
+          order.status !== "Cancelled" &&
+          order.status !== "No-Show",
       ),
     [orders],
   );

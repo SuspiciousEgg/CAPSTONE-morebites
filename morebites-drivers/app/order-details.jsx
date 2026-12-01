@@ -32,17 +32,23 @@ export default function OrderDetailsScreen() {
   const currentStep = statusStep(order?.status);
   const isDelivered = order?.status === "Delivered" || order?.status === "Completed";
   const isCancelled = order?.status === "Cancelled";
-  const canProceed = !isDelivered && !isCancelled && Boolean(order?.status);
+  const isNoShow = order?.status === "No-Show";
+  const isNoShowPending = order?.status === "No-Show Pending";
+  const canProceed = !isDelivered && !isCancelled && !isNoShow && Boolean(order?.status);
   const buttonLabel = isDelivered
     ? "Completed"
     : isCancelled
       ? "Order Cancelled"
-      : order?.status === "Assigned"
-        ? "Proceed →"
-        : "Continue →";
+      : isNoShow
+        ? "Closed (No-Show)"
+        : isNoShowPending
+          ? "View No-Show Review →"
+          : order?.status === "Assigned"
+            ? "Proceed →"
+            : "Continue →";
 
   const continueOrder = () => {
-    if (!order || isDelivered || isCancelled) return;
+    if (!order || isDelivered || isCancelled || isNoShow) return;
     const params = {
       id: String(order.id || orderId),
       dbId: String(dbId),
@@ -56,11 +62,10 @@ export default function OrderDetailsScreen() {
       router.push({ pathname: "/pickup-confirmed", params });
       return;
     }
-    if (order.status === "Out for Delivery") {
+    if (order.status === "Out for Delivery" || order.status === "No-Show Pending") {
       router.push({ pathname: "/out-for-delivery", params });
       return;
     }
-    router.push({ pathname: "/confirm-delivery", params });
   };
 
   return (

@@ -393,7 +393,7 @@
 }
 
 .reports-finance-card.noshow {
-  border-left: 3px solid #DC2626;
+  border: 1px solid #FECACA;
   background: #FEF2F2;
 }
 

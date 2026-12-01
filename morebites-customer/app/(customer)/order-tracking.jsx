@@ -183,6 +183,15 @@ export default function OrderTrackingScreen() {
           ((loc?.status && loc.status !== currentStatus) ||
             (loc?.raw_status && loc.raw_status !== rawStatus))
         ) {
+          setTracking((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  status: loc?.status || prev.status,
+                  raw_status: loc?.raw_status || prev.raw_status,
+                }
+              : prev
+          );
           loadTracking();
         }
       } catch {
@@ -265,11 +274,32 @@ export default function OrderTrackingScreen() {
   };
 
   const timeline = Array.isArray(tracking?.timeline) ? tracking.timeline : null;
-  const isDelivered = currentStatus === "Delivered" || currentStatus === "Completed";
-  const isOrderCancelled = currentStatus === "Cancelled" || rawStatus === "Cancelled";
+  const normalizedCurrent = String(currentStatus || "").trim().toLowerCase();
+  const normalizedRaw = String(rawStatus || "").trim().toLowerCase();
+  const timelineDelivered = Boolean(
+    timeline?.some(
+      (step) =>
+        (step?.key === "Delivered" || step?.title === "Delivered") &&
+        step?.state === "complete"
+    )
+  );
+  const isDelivered =
+    normalizedCurrent === "delivered" ||
+    normalizedCurrent === "completed" ||
+    normalizedRaw === "delivered" ||
+    normalizedRaw === "completed" ||
+    timelineDelivered;
+  const isOrderCancelled =
+    normalizedCurrent === "cancelled" || normalizedRaw === "cancelled";
+  const isNoShowPending =
+    normalizedCurrent === "no-show pending" ||
+    normalizedRaw === "no-show pending";
+  const isNoShow =
+    normalizedCurrent === "no-show" || normalizedRaw === "no-show";
+  const noShowNotes = tracking?.no_show_notes || orderParam?.no_show_notes || "";
 
   const handleBackNavigation = useCallback(() => {
-    if (isOrderCancelled || !router.canGoBack()) {
+    if (isOrderCancelled || isNoShow || !router.canGoBack()) {
       if (router.canDismiss()) {
         router.dismissAll();
       }
@@ -277,19 +307,19 @@ export default function OrderTrackingScreen() {
       return;
     }
     router.back();
-  }, [isOrderCancelled]);
+  }, [isOrderCancelled, isNoShow]);
 
   useFocusEffect(
     useCallback(() => {
       const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-        if (isOrderCancelled || !router.canGoBack()) {
+        if (isOrderCancelled || isNoShow || !router.canGoBack()) {
           handleBackNavigation();
           return true;
         }
         return false;
       });
       return () => sub.remove();
-    }, [isOrderCancelled, handleBackNavigation])
+    }, [isOrderCancelled, isNoShow, handleBackNavigation])
   );
 
   return (
@@ -374,7 +404,33 @@ export default function OrderTrackingScreen() {
         )}
 
         <View style={styles.content}>
-          {isDelivered || isOrderCancelled ? null : isPreparing ? (
+          {isNoShowPending ? (
+            <View style={[styles.noShowCard, styles.noShowCardPending]}>
+              <Ionicons name="alert-circle" size={22} color="#D97706" />
+              <View style={styles.noShowCardBody}>
+                <Text style={styles.noShowTitlePending}>
+                  We&apos;re having trouble reaching you for delivery
+                </Text>
+                <Text style={styles.noShowDescPending}>
+                  {noShowNotes ||
+                    "Our rider is at your drop-off location and could not reach you. Please answer our store's call right away so delivery can resume."}
+                </Text>
+              </View>
+            </View>
+          ) : isNoShow ? (
+            <View style={[styles.noShowCard, styles.noShowCardConfirmed]}>
+              <Ionicons name="close-circle" size={22} color="#DC2626" />
+              <View style={styles.noShowCardBody}>
+                <Text style={styles.noShowTitleConfirmed}>
+                  Delivery Closed: Customer No-Show
+                </Text>
+                <Text style={styles.noShowDescConfirmed}>
+                  {noShowNotes ||
+                    "Our rider could not complete delivery because you could not be reached at the drop-off location."}
+                </Text>
+              </View>
+            </View>
+          ) : isDelivered || isOrderCancelled ? null : isPreparing ? (
             <View style={[styles.arrivalCard, styles.prepCard]}>
               <View style={styles.prepHeaderRow}>
                 <View style={styles.prepBadge}>
@@ -1065,5 +1121,51 @@ const styles = StyleSheet.create({
     fontFamily: FONT,
     fontSize: 18,
     fontWeight: "700",
+  },
+  noShowCard: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 14,
+    marginBottom: 16,
+  },
+  noShowCardPending: {
+    backgroundColor: "#FFFBEB",
+    borderColor: "#FDE68A",
+  },
+  noShowCardConfirmed: {
+    backgroundColor: "#FEF2F2",
+    borderColor: "#FECACA",
+  },
+  noShowCardBody: {
+    flex: 1,
+  },
+  noShowTitlePending: {
+    color: "#92400E",
+    fontFamily: FONT,
+    fontSize: 14.5,
+    fontWeight: "700",
+  },
+  noShowDescPending: {
+    color: "#B45309",
+    fontFamily: FONT,
+    fontSize: 12.5,
+    lineHeight: 18,
+    marginTop: 4,
+  },
+  noShowTitleConfirmed: {
+    color: "#991B1B",
+    fontFamily: FONT,
+    fontSize: 14.5,
+    fontWeight: "700",
+  },
+  noShowDescConfirmed: {
+    color: "#B91C1C",
+    fontFamily: FONT,
+    fontSize: 12.5,
+    lineHeight: 18,
+    marginTop: 4,
   },
 });

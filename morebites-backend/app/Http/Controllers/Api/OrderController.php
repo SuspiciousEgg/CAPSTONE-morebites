@@ -372,9 +372,21 @@ class OrderController extends Controller
             ]);
         }
 
+        if ($order->order_type !== 'Online Order') {
+            return response()->json([
+                'message' => 'No-Show can only be confirmed for online delivery orders.',
+            ], 422);
+        }
+
         if (in_array($order->status, ['Completed', 'Delivered', 'Cancelled'], true)) {
             return response()->json([
                 'message' => 'Completed or cancelled orders cannot be marked as No-Show.',
+            ], 422);
+        }
+
+        if (! in_array($order->status, ['Assigned', 'Picked Up', 'Out for Delivery', 'Out For Delivery', 'No-Show Pending'], true)) {
+            return response()->json([
+                'message' => 'No-Show can only be confirmed for orders that have already been dispatched for delivery.',
             ], 422);
         }
 
@@ -479,6 +491,9 @@ class OrderController extends Controller
         $order->update([
             'status' => 'Out for Delivery',
             'no_show_reported_at' => null,
+            'no_show_reported_by' => null,
+            'no_show_notes' => null,
+            'no_show_proof' => null,
         ]);
 
         $actor = $user?->name ?: 'Staff';
