@@ -81,11 +81,13 @@ const ACTIVE_DELIVERY_STATUSES = [
   'Picked Up',
   'Out for Delivery',
   'Out For Delivery',
+  'No-Show Pending',
 ]
 
 function badgeClass(status) {
   if (status === 'Delivered') return 'delivered'
   if (status === 'Cancelled') return 'cancelled'
+  if (status === 'No-Show Pending') return 'no-show-pending'
   if (status === 'Out for Delivery' || status === 'Out For Delivery') return 'delivery'
   if (status === 'Picked Up') return 'delivery'
   if (status === 'Assigned') return 'waiting'

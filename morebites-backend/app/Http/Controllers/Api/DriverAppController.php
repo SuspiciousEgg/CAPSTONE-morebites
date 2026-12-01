@@ -93,7 +93,7 @@ class DriverAppController extends Controller
         if ($status = $request->query('status')) {
             if ($status !== 'All') {
                 if ($status === 'Delivered') {
-                    $query->whereIn('status', ['Completed', 'Delivered']);
+                    $query->whereIn('status', ['Completed', 'Delivered', 'No-Show']);
                 } else {
                     $query->where('status', $status);
                 }
@@ -129,6 +129,8 @@ class DriverAppController extends Controller
 
         abort_if($order->status === 'Completed', 422, 'Customer rating cannot be modified after the order is completed.');
         abort_if($order->status === 'Cancelled', 422, 'Cancelled orders cannot be updated.');
+        abort_if($order->status === 'No-Show', 422, 'Confirmed no-show orders are closed and cannot be updated.');
+        abort_if($order->status === 'No-Show Pending', 422, 'This order is awaiting staff no-show review and cannot be updated until staff resumes delivery.');
         abort_if($order->status === 'No-Show', 422, 'Confirmed no-show orders cannot be updated.');
         abort_if($order->status === 'No-Show Pending', 422, 'This order is awaiting staff no-show review.');
 

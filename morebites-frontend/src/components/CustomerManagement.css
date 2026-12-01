@@ -972,10 +972,17 @@
   border: 1px solid #FDE68A;
 }
 
-.cm-status-pill.status-cancelled {
+.cm-status-pill.status-cancelled,
+.cm-status-pill.status-no-show {
   background: #FDE8E8;
   color: #9B1C1C;
   border: 1px solid #F8B4B4;
+}
+
+.cm-status-pill.status-no-show-pending {
+  background: #FEF3C7;
+  color: #92400E;
+  border: 1px solid #FDE68A;
 }
 
 @media (max-width: 900px) {

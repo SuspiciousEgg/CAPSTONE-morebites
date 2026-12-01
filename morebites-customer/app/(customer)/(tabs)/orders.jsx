@@ -329,8 +329,8 @@ function OrderDetailsModal({ visible, order, onClose, onViewProof }) {
                     }}
                   >
                     {order.status === "No-Show"
-                      ? "Delivery Closed — Customer No-Show"
-                      : "Delivery Attempt — Store Review in Progress"}
+                      ? "Delivery Closed: Customer No-Show"
+                      : "Delivery Attempt: Store Review in Progress"}
                   </Text>
                   <Text
                     style={{

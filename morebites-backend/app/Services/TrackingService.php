@@ -309,12 +309,15 @@ class TrackingService
         'Picked Up',
         'Out for Delivery',
         'Out For Delivery',
+        'No-Show Pending',
     ];
 
     public const RIDER_ACCEPTED_STATUSES = [
         'Picked Up',
         'Out for Delivery',
         'Out For Delivery',
+        'No-Show Pending',
+        'No-Show',
         'Delivered',
         'Completed',
     ];
@@ -445,6 +448,10 @@ class TrackingService
             'rated' => (bool) $order->rated_at,
             'can_rate' => $isCompleted && ! $order->rated_at,
             'proof_of_delivery' => Media::url($order->proof_of_delivery),
+            'no_show_notes' => $order->no_show_notes,
+            'no_show_proof' => Media::url($order->no_show_proof),
+            'no_show_reported_at' => $order->no_show_reported_at?->toIso8601String(),
+            'no_show_confirmed_at' => $order->no_show_confirmed_at?->toIso8601String(),
             'delivered_at' => $deliveredAt?->toIso8601String(),
             'delivered_at_label' => \App\Support\ManilaTime::format($deliveredAt, 'M j, Y · g:i A'),
             'payment_confirmed_at' => $deliveredAt?->toIso8601String(),
@@ -478,6 +485,7 @@ class TrackingService
                 $normalizedStatus = match ($order->status) {
                     'Picked Up' => 'Picked Up',
                     'Assigned' => 'Assigned',
+                    'No-Show Pending' => 'No-Show Pending',
                     default => 'Out for Delivery',
                 };
 
@@ -489,6 +497,9 @@ class TrackingService
                     'type' => $order->order_type ?: 'Online Order',
                     'status' => $normalizedStatus,
                     'raw_status' => $order->status,
+                    'no_show_notes' => $order->no_show_notes,
+                    'no_show_proof' => Media::url($order->no_show_proof),
+                    'no_show_reported_at' => $order->no_show_reported_at?->toIso8601String(),
                     'name' => $order->driver?->name ?? 'Unknown',
                     'driver' => $payload['driver'] ?? ($order->driver?->name ?? 'Unknown'),
                     'phone' => $order->driver?->phone ?: '+63 912 345 6789',
@@ -539,11 +550,33 @@ class TrackingService
         $status = $order->status === 'Completed' ? 'Delivered' : $order->status;
         $prepSetting = \App\Models\StoreSetting::current();
         $prepLabel = $prepSetting->formattedLabel();
+        $isNoShowPending = $status === 'No-Show Pending';
+        $isNoShow = $status === 'No-Show';
+
         $steps = [
             ['key' => 'Confirmed', 'title' => 'Order Confirmed', 'description' => 'Your order has been received', 'icon' => 'checkmark'],
             ['key' => 'Preparing', 'title' => 'Preparing', 'description' => "Your food is being prepared · ready in {$prepLabel} (est.)", 'icon' => 'checkmark'],
-            ['key' => 'Out for Delivery', 'title' => 'Out For Delivery', 'description' => 'Your order is on the way', 'icon' => 'bicycle'],
-            ['key' => 'Delivered', 'title' => 'Delivered', 'description' => $status === 'Delivered' ? 'Your order has been delivered' : 'Order will be delivered soon', 'icon' => 'home-outline'],
+            [
+                'key' => 'Out for Delivery',
+                'title' => $isNoShowPending ? 'Delivery Attempt (Store Review)' : 'Out For Delivery',
+                'description' => $isNoShowPending
+                    ? ($order->no_show_notes ?: 'Our rider could not reach you at the drop-off address. Please answer our store call.')
+                    : 'Your order is on the way',
+                'icon' => $isNoShowPending ? 'alert-circle-outline' : 'bicycle',
+            ],
+            $isNoShow
+                ? [
+                    'key' => 'No-Show',
+                    'title' => 'Customer No-Show',
+                    'description' => $order->no_show_notes ?: 'Delivery closed after customer could not be reached',
+                    'icon' => 'close-circle-outline',
+                ]
+                : [
+                    'key' => 'Delivered',
+                    'title' => 'Delivered',
+                    'description' => $status === 'Delivered' ? 'Your order has been delivered' : 'Order will be delivered soon',
+                    'icon' => 'home-outline',
+                ],
         ];
 
         $stepStates = match ($status) {
@@ -551,22 +584,27 @@ class TrackingService
             'Confirmed' => ['complete', 'pending', 'pending', 'pending'],
             'Preparing' => ['complete', 'active', 'pending', 'pending'],
             'Ready', 'Assigned' => ['complete', 'complete', 'pending', 'pending'],
-            'Picked Up', 'Out for Delivery', 'Out For Delivery' => ['complete', 'complete', 'active', 'pending'],
+            'Picked Up', 'Out for Delivery', 'Out For Delivery', 'No-Show Pending' => ['complete', 'complete', 'active', 'pending'],
+            'No-Show' => ['complete', 'complete', 'complete', 'active'],
             'Delivered', 'Completed' => ['complete', 'complete', 'complete', 'complete'],
             default => ['pending', 'pending', 'pending', 'pending'],
         };
 
-        return array_map(function ($step, $index) use ($stepStates, $order) {
+        return array_map(function ($step, $index) use ($stepStates, $order, $isNoShow, $isNoShowPending) {
             $state = $stepStates[$index] ?? 'pending';
             $timestamp = null;
             if ($state !== 'pending') {
                 if ($index === 0 && $order->created_at) {
                     $timestamp = \App\Support\ManilaTime::format($order->created_at, 'g:i A');
                 } elseif ($index === 2) {
-                    $timeSource = $order->updated_at ?? $order->assigned_at;
+                    $timeSource = $isNoShowPending
+                        ? ($order->no_show_reported_at ?? $order->updated_at ?? $order->assigned_at)
+                        : ($order->updated_at ?? $order->assigned_at);
                     $timestamp = \App\Support\ManilaTime::format($timeSource, 'g:i A');
                 } elseif ($index === 3) {
-                    $timeSource = $order->delivered_at ?? $order->updated_at;
+                    $timeSource = $isNoShow
+                        ? ($order->no_show_confirmed_at ?? $order->updated_at)
+                        : ($order->delivered_at ?? $order->updated_at);
                     $timestamp = \App\Support\ManilaTime::format($timeSource, 'g:i A');
                 }
             }

@@ -119,7 +119,9 @@ export default function OutForDeliveryScreen() {
     [closeSheet, openSheet],
   );
 
-  const currentStep = statusStep(order?.status || tracking?.status || "Out for Delivery");
+  const currentStep = statusStep(
+    tracking?.raw_status || tracking?.status || order?.status || "Out for Delivery"
+  );
 
   useEffect(() => {
     reload();
@@ -159,7 +161,8 @@ export default function OutForDeliveryScreen() {
   }, [dbId, loadTracking]);
 
   const isCompletedRef = useRef(false);
-  const currentOrderStatus = order?.status || tracking?.status || "";
+  const currentOrderStatus =
+    tracking?.raw_status || tracking?.status || order?.status || "";
   const isNoShowPending = currentOrderStatus === "No-Show Pending";
   const isNoShowConfirmed = currentOrderStatus === "No-Show";
   const isDelivered = [
@@ -172,9 +175,7 @@ export default function OutForDeliveryScreen() {
   const isCancelled = currentOrderStatus === "Cancelled" || isNoShowConfirmed;
 
   useEffect(() => {
-    if (isDelivered) {
-      isCompletedRef.current = true;
-    }
+    isCompletedRef.current = isDelivered;
   }, [isDelivered]);
 
   const lastSentRef = useRef(0);

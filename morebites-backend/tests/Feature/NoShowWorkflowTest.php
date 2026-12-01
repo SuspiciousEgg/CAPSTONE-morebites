@@ -295,4 +295,129 @@ class NoShowWorkflowTest extends TestCase
         $this->dough->refresh();
         $this->assertEquals(20.0, (float) $this->dough->stock);
     }
+
+    public function test_driver_cannot_complete_or_overwrite_no_show_pending_or_confirmed_order(): void
+    {
+        $order = $this->placeCustomerOrder();
+        $order->update(['driver_id' => $this->driver->id, 'status' => 'Out for Delivery']);
+
+        Sanctum::actingAs($this->driver);
+        $this->postJson('/api/driver/orders/'.$order->id.'/no-show', [
+            'notes' => 'Customer unreachable at gate.',
+        ])->assertStatus(200);
+
+        // Driver cannot bypass No-Show Pending via normal status endpoint
+        $this->patchJson('/api/driver/orders/'.$order->id.'/status', [
+            'status' => 'Delivered',
+        ])->assertStatus(422);
+
+        $order->refresh();
+        $this->assertSame('No-Show Pending', $order->status);
+
+        // Staff confirms No-Show -> driver still cannot overwrite to Delivered/Completed
+        Sanctum::actingAs($this->owner);
+        $this->postJson('/api/orders/'.$order->id.'/confirm-no-show', [
+            'notes' => 'Confirmed unreachable.',
+        ])->assertStatus(200);
+
+        Sanctum::actingAs($this->driver);
+        $this->patchJson('/api/driver/orders/'.$order->id.'/status', [
+            'status' => 'Delivered',
+        ])->assertStatus(422);
+
+        $order->refresh();
+        $this->assertSame('No-Show', $order->status);
+    }
+
+    public function test_no_show_pending_stays_on_dispatch_map_and_tracking_timeline_is_valid(): void
+    {
+        Storage::fake('public');
+        $order = $this->placeCustomerOrder();
+        $order->update(['driver_id' => $this->driver->id, 'status' => 'Out for Delivery']);
+
+        Sanctum::actingAs($this->driver);
+        $tinyPng = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=');
+        $this->post('/api/driver/orders/'.$order->id.'/no-show', [
+            'notes' => 'No one at address for 12 mins.',
+            'no_show_proof' => UploadedFile::fake()->createWithContent('gate.png', $tinyPng),
+        ], ['Accept' => 'application/json'])->assertStatus(200);
+
+        // Dispatch monitoring & fleet map still include No-Show Pending
+        Sanctum::actingAs($this->owner);
+        $dispatchRes = $this->getJson('/api/dispatch')->assertStatus(200);
+        $monRow = collect($dispatchRes->json('data.monitoring'))->firstWhere('db_id', $order->id);
+        $this->assertNotNull($monRow);
+        $this->assertSame('No-Show Pending', $monRow['status']);
+
+        $fleetRes = $this->getJson('/api/dispatch/fleet')->assertStatus(200);
+        $fleetRow = collect($fleetRes->json('data.deliveries'))->firstWhere('db_id', $order->id);
+        $this->assertNotNull($fleetRow);
+        $this->assertSame('No-Show Pending', $fleetRow['status']);
+
+        // Customer tracking returns no-show notes/proof and preserves completed earlier steps
+        Sanctum::actingAs($this->customerUser);
+        $trackPending = $this->getJson('/api/customer/orders/'.$order->id.'/tracking')->assertStatus(200);
+        $trackPending->assertJsonPath('data.status', 'No-Show Pending');
+        $trackPending->assertJsonPath('data.no_show_notes', 'No one at address for 12 mins.');
+        $this->assertNotEmpty($trackPending->json('data.no_show_proof'));
+        $this->assertSame('complete', $trackPending->json('data.timeline.0.state'));
+        $this->assertSame('complete', $trackPending->json('data.timeline.1.state'));
+        $this->assertSame('active', $trackPending->json('data.timeline.2.state'));
+
+        // Resume clears stale no_show_notes and no_show_proof
+        Sanctum::actingAs($this->owner);
+        $this->postJson('/api/orders/'.$order->id.'/resume-delivery')->assertStatus(200);
+        $order->refresh();
+        $this->assertSame('Out for Delivery', $order->status);
+        $this->assertNull($order->no_show_notes);
+        $this->assertNull($order->no_show_proof);
+        $this->assertNull($order->no_show_reported_at);
+        $this->assertNull($order->no_show_reported_by);
+
+        // Confirming No-Show moves order into Driver's Delivered/History query and updates customer timeline
+        $this->postJson('/api/orders/'.$order->id.'/confirm-no-show', [
+            'notes' => 'Confirmed no-show on final attempt.',
+        ])->assertStatus(200);
+
+        Sanctum::actingAs($this->customerUser);
+        $trackConfirmed = $this->getJson('/api/customer/orders/'.$order->id.'/tracking')->assertStatus(200);
+        $trackConfirmed->assertJsonPath('data.status', 'No-Show');
+        $trackConfirmed->assertJsonPath('data.timeline.3.key', 'No-Show');
+        $trackConfirmed->assertJsonPath('data.timeline.3.state', 'active');
+
+        Sanctum::actingAs($this->driver);
+        $historyRes = $this->getJson('/api/driver/orders?status=Delivered')->assertStatus(200);
+        $found = collect($historyRes->json('data'))->firstWhere('db_id', $order->id);
+        $this->assertNotNull($found);
+        $this->assertSame('No-Show', $found['status']);
+    }
+
+    public function test_confirm_no_show_rejects_walk_in_and_undispatched_orders(): void
+    {
+        // Pending (undispatched) Online Order cannot be marked No-Show
+        $pendingOrder = $this->placeCustomerOrder();
+        Sanctum::actingAs($this->owner);
+        $this->postJson('/api/orders/'.$pendingOrder->id.'/confirm-no-show', [
+            'notes' => 'Should fail',
+        ])->assertStatus(422);
+
+        // Walk-in (Dine-in) order cannot be marked No-Show
+        $posRes = $this->postJson('/api/orders', [
+            'customer_name' => 'Walk-in Guest',
+            'order_type' => 'Dine-in',
+            'items' => [
+                [
+                    'menu_item_id' => $this->pizza->id,
+                    'name' => 'Classic Cheese Pizza',
+                    'qty' => 1,
+                    'unit_price' => 300.00,
+                ],
+            ],
+        ])->assertStatus(201);
+
+        $walkInId = $posRes->json('data.db_id');
+        $this->postJson('/api/orders/'.$walkInId.'/confirm-no-show', [
+            'notes' => 'Should fail for walk-in',
+        ])->assertStatus(422);
+    }
 }

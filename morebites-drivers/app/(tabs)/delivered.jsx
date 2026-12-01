@@ -72,8 +72,12 @@ export default function DeliveredScreen() {
   const deliveredOrders = useMemo(
     () =>
       [...orders].sort((a, b) => {
-        const aTime = new Date(a.delivered_at || a.created_at || 0).getTime();
-        const bTime = new Date(b.delivered_at || b.created_at || 0).getTime();
+        const aTime = new Date(
+          a.no_show_confirmed_at || a.delivered_at || a.created_at || 0
+        ).getTime();
+        const bTime = new Date(
+          b.no_show_confirmed_at || b.delivered_at || b.created_at || 0
+        ).getTime();
         return bTime - aTime;
       }),
     [orders],
@@ -105,41 +109,71 @@ export default function DeliveredScreen() {
             <Text style={styles.emptyStateText}>{loadError}</Text>
           </View>
         ) : deliveredOrders.length > 0 ? (
-          deliveredOrders.map((order) => (
-            <View key={order.db_id || order.id} style={styles.orderCard}>
-              <View style={styles.orderTopRow}>
-                <View style={styles.orderNumberRow}>
-                  <Text style={styles.orderNumber}>Order {String(order.id || '').startsWith('#') ? order.id : `#${order.id}`}</Text>
-                  <Feather name="check-circle" size={20} color="#22C55E" />
+          deliveredOrders.map((order) => {
+            const isNoShow = order.status === "No-Show";
+            return (
+              <View key={order.db_id || order.id} style={styles.orderCard}>
+                <View style={styles.orderTopRow}>
+                  <View style={styles.orderNumberRow}>
+                    <Text style={styles.orderNumber}>Order {String(order.id || '').startsWith('#') ? order.id : `#${order.id}`}</Text>
+                    <Feather
+                      name={isNoShow ? "x-circle" : "check-circle"}
+                      size={20}
+                      color={isNoShow ? "#DC2626" : "#22C55E"}
+                    />
+                  </View>
+                  <Text style={styles.orderAmount}>{formatPeso(order.amount)}</Text>
                 </View>
-                <Text style={styles.orderAmount}>{formatPeso(order.amount)}</Text>
-              </View>
-              <Text style={styles.customerName}>{order.customer}</Text>
-              <Text style={styles.locationText}>{order.location}</Text>
-              <View style={styles.pillRow}>
-                <View style={styles.deliveredBadge}>
-                  <View style={styles.deliveredDot} />
-                  <Text style={styles.pillText}>Delivered</Text>
+                <Text style={styles.customerName}>{order.customer}</Text>
+                <Text style={styles.locationText}>{order.location}</Text>
+                <View style={styles.pillRow}>
+                  <View
+                    style={[
+                      styles.deliveredBadge,
+                      isNoShow && { backgroundColor: "#FEF2F2" },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.deliveredDot,
+                        isNoShow && { backgroundColor: "#DC2626" },
+                      ]}
+                    />
+                    <Text
+                      style={[
+                        styles.pillText,
+                        isNoShow && { color: "#DC2626" },
+                      ]}
+                    >
+                      {isNoShow ? "No-Show" : "Delivered"}
+                    </Text>
+                  </View>
+                  <Text style={styles.timeText}>
+                    {formatDeliveredAt(
+                      isNoShow
+                        ? order.no_show_confirmed_at || order.created_at
+                        : order.delivered_at
+                    )}
+                  </Text>
                 </View>
-                <Text style={styles.timeText}>{formatDeliveredAt(order.delivered_at)}</Text>
+                <TouchableOpacity
+                  style={styles.viewOrderButton}
+                  activeOpacity={0.85}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/order-details",
+                      params: {
+                        id: String(order.id),
+                        dbId: String(order.db_id),
+                      },
+                    })
+                  }
+                >
+                  <Text style={styles.viewOrderText}>View details</Text>
+                </TouchableOpacity>
               </View>
-              <TouchableOpacity
-                style={styles.viewOrderButton}
-                activeOpacity={0.85}
-                onPress={() =>
-                  router.push({
-                    pathname: "/order-details",
-                    params: {
-                      id: String(order.id),
-                      dbId: String(order.db_id),
-                    },
-                  })
-                }
-              >
-                <Text style={styles.viewOrderText}>View details</Text>
-              </TouchableOpacity>
-            </View>
-          ))
+            );
+          })
         ) : (
           <View style={styles.emptyState}>
             <Image
