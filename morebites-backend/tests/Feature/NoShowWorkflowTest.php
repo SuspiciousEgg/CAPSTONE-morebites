@@ -189,6 +189,17 @@ class NoShowWorkflowTest extends TestCase
         $confirm1->assertJsonPath('auto_blocklisted', false);
         $confirm1->assertJsonPath('customer_no_show_count', 1);
 
+        // Rider's live tracking poll immediately sees confirmed No-Show + staff verification note
+        Sanctum::actingAs($this->driver);
+        $driverTracking = $this->getJson('/api/driver/orders/'.$order1->id.'/tracking');
+        $driverTracking->assertStatus(200);
+        $driverTracking->assertJsonPath('data.status', 'No-Show');
+        $driverTracking->assertJsonPath('data.raw_status', 'No-Show');
+        $driverTracking->assertJsonPath('data.no_show_notes', 'Store confirmed unreachable after 2 calls.');
+        $this->assertNotEmpty($driverTracking->json('data.no_show_confirmed_at'));
+
+        Sanctum::actingAs($this->owner);
+
         // Cooked dough is NOT restocked (20 -> 19)
         $this->dough->refresh();
         $this->assertEquals(19.0, (float) $this->dough->stock);

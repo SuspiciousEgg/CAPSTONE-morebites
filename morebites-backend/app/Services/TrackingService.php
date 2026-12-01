@@ -452,6 +452,7 @@ class TrackingService
             'no_show_proof' => Media::url($order->no_show_proof),
             'no_show_reported_at' => $order->no_show_reported_at?->toIso8601String(),
             'no_show_confirmed_at' => $order->no_show_confirmed_at?->toIso8601String(),
+            'no_show_confirmed_at_label' => \App\Support\ManilaTime::format($order->no_show_confirmed_at, 'M j, Y · g:i A'),
             'delivered_at' => $deliveredAt?->toIso8601String(),
             'delivered_at_label' => \App\Support\ManilaTime::format($deliveredAt, 'M j, Y · g:i A'),
             'payment_confirmed_at' => $deliveredAt?->toIso8601String(),
