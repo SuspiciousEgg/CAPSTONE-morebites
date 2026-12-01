@@ -18,7 +18,14 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { authStorage, driverApi, onSessionTerminated } from "../../../src/api/client";
 
 const FONT = "Plus Jakarta Sans";
-const STATUS_OPTIONS = ["All", "Assigned", "Picked Up", "Out for Delivery"];
+const STATUS_OPTIONS = [
+  "All",
+  "Assigned",
+  "Picked Up",
+  "Out for Delivery",
+  "No-Show Pending",
+  "No-Show",
+];
 const SORT_OPTIONS = ["Newest", "Distance", "Amount"];
 
 /**
@@ -379,49 +386,91 @@ export default function HomeScreen() {
           </View>
         ) : visibleOrders.length > 0 ? (
           <>
-            {visibleOrders.map((order) => (
-              <View key={order.db_id || order.id} style={styles.orderCard}>
-                <View style={styles.orderTopRow}>
-                  <View style={styles.orderNumberRow}>
-                    <Text style={styles.orderNumber}>Order {String(order.id || '').startsWith('#') ? order.id : `#${order.id}`}</Text>
-                  </View>
-                  <Text style={styles.orderAmount}>
-                    ₱{Number(order.amount || 0).toFixed(2)}
-                  </Text>
-                </View>
-                <Text style={styles.customerName}>{order.customer}</Text>
-                <Text style={styles.locationText}>{order.location}</Text>
-                <View style={styles.pillRow}>
-                  <View style={styles.assignedBadge}>
-                    <View style={styles.assignedDot} />
-                    <Text style={styles.pillText}>{order.status}</Text>
-                  </View>
-                  <View style={styles.distanceBadge}>
-                    <Ionicons
-                      name="location-outline"
-                      size={15}
-                      color="#9CA3AF"
-                    />
-                    <Text style={styles.pillText}>{order.distance}</Text>
-                  </View>
-                </View>
-                <TouchableOpacity
-                  style={styles.viewOrderButton}
-                  activeOpacity={0.85}
-                  onPress={() =>
-                    router.push({
-                      pathname: "/(driver)/order-details",
-                      params: {
-                        id: String(order.id),
-                        dbId: String(order.db_id),
-                      },
-                    })
-                  }
+            {visibleOrders.map((order) => {
+              const isNoShowConfirmed = order.status === "No-Show";
+              const isNoShowPending = order.status === "No-Show Pending";
+              const isNoShowOrder = isNoShowConfirmed || isNoShowPending;
+
+              const openOrder = () => {
+                router.push({
+                  pathname: isNoShowOrder ? "/(driver)/no-show-details" : "/(driver)/order-details",
+                  params: {
+                    id: String(order.id),
+                    dbId: String(order.db_id),
+                  },
+                });
+              };
+
+              return (
+                <Pressable
+                  key={order.db_id || order.id}
+                  style={[
+                    styles.orderCard,
+                    isNoShowConfirmed && styles.orderCardNoShow,
+                    isNoShowPending && styles.orderCardNoShowPending,
+                  ]}
+                  onPress={isNoShowOrder ? openOrder : undefined}
                 >
-                  <Text style={styles.viewOrderText}>View order</Text>
-                </TouchableOpacity>
-              </View>
-            ))}
+                  <View style={styles.orderTopRow}>
+                    <View style={styles.orderNumberRow}>
+                      <Text style={styles.orderNumber}>Order {String(order.id || '').startsWith('#') ? order.id : `#${order.id}`}</Text>
+                    </View>
+                    <Text style={styles.orderAmount}>
+                      ₱{Number(order.amount || 0).toFixed(2)}
+                    </Text>
+                  </View>
+                  <Text style={styles.customerName}>{order.customer}</Text>
+                  <Text style={styles.locationText}>{order.location}</Text>
+                  <View style={styles.pillRow}>
+                    <View
+                      style={[
+                        styles.assignedBadge,
+                        isNoShowConfirmed && styles.noShowBadge,
+                        isNoShowPending && styles.noShowPendingBadge,
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.assignedDot,
+                          isNoShowConfirmed && styles.noShowDot,
+                          isNoShowPending && styles.noShowPendingDot,
+                        ]}
+                      />
+                      <Text
+                        style={[
+                          styles.pillText,
+                          isNoShowConfirmed && styles.noShowPillText,
+                          isNoShowPending && styles.noShowPendingPillText,
+                        ]}
+                      >
+                        {order.status}
+                      </Text>
+                    </View>
+                    <View style={styles.distanceBadge}>
+                      <Ionicons
+                        name="location-outline"
+                        size={15}
+                        color="#9CA3AF"
+                      />
+                      <Text style={styles.pillText}>{order.distance}</Text>
+                    </View>
+                  </View>
+                  <TouchableOpacity
+                    style={[
+                      styles.viewOrderButton,
+                      isNoShowConfirmed && styles.viewNoShowButton,
+                      isNoShowPending && styles.viewNoShowPendingButton,
+                    ]}
+                    activeOpacity={0.85}
+                    onPress={openOrder}
+                  >
+                    <Text style={styles.viewOrderText}>
+                      {isNoShowOrder ? "View no-show details" : "View order"}
+                    </Text>
+                  </TouchableOpacity>
+                </Pressable>
+              );
+            })}
             <View style={styles.endState}>
               <Image
                 source={require("../../../assets/pizza.png")}
@@ -753,6 +802,38 @@ const styles = StyleSheet.create({
     borderRadius: 5,
     height: 9,
     width: 9,
+  },
+  orderCardNoShow: {
+    borderColor: "#FECACA",
+  },
+  orderCardNoShowPending: {
+    borderColor: "#FDE68A",
+  },
+  noShowBadge: {
+    backgroundColor: "#FEE2E2",
+  },
+  noShowDot: {
+    backgroundColor: "#DC2626",
+  },
+  noShowPillText: {
+    color: "#991B1B",
+    fontWeight: "700",
+  },
+  noShowPendingBadge: {
+    backgroundColor: "#FEF3C7",
+  },
+  noShowPendingDot: {
+    backgroundColor: "#D97706",
+  },
+  noShowPendingPillText: {
+    color: "#92400E",
+    fontWeight: "700",
+  },
+  viewNoShowButton: {
+    backgroundColor: "#DC2626",
+  },
+  viewNoShowPendingButton: {
+    backgroundColor: "#D97706",
   },
   distanceBadge: {
     alignItems: "center",

@@ -32,14 +32,17 @@ export default function OrderDetailsScreen() {
   const currentStep = statusStep(order?.status);
   const isDelivered = order?.status === "Delivered" || order?.status === "Completed";
   const isCancelled = order?.status === "Cancelled";
+  const isNoShow = order?.status === "No-Show" || order?.status === "No-Show Pending";
   const canProceed = !isDelivered && !isCancelled && Boolean(order?.status);
   const buttonLabel = isDelivered
     ? "Completed"
     : isCancelled
       ? "Order Cancelled"
-      : order?.status === "Assigned"
-        ? "Proceed →"
-        : "Continue →";
+      : isNoShow
+        ? "View No-Show Details →"
+        : order?.status === "Assigned"
+          ? "Proceed →"
+          : "Continue →";
 
   const continueOrder = () => {
     if (!order || isDelivered || isCancelled) return;
@@ -47,6 +50,11 @@ export default function OrderDetailsScreen() {
       id: String(order.id || orderId),
       dbId: String(dbId),
     };
+
+    if (isNoShow) {
+      router.replace({ pathname: "/(driver)/no-show-details", params });
+      return;
+    }
 
     if (order.status === "Assigned") {
       router.push({ pathname: "/(driver)/pickup-checklist", params });

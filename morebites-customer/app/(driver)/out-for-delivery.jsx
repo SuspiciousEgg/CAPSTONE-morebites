@@ -58,6 +58,9 @@ export default function OutForDeliveryScreen() {
   const [noShowNotes, setNoShowNotes] = useState("");
   const [noShowPhoto, setNoShowPhoto] = useState(null);
   const [submittingNoShow, setSubmittingNoShow] = useState(false);
+  const [noShowConfirmedModalVisible, setNoShowConfirmedModalVisible] = useState(false);
+  const prevStatusRef = useRef("");
+  const noShowConfirmedShownRef = useRef(false);
   const params = useLocalSearchParams();
   const orderId = Array.isArray(params.id) ? params.id[0] : params.id || "";
   const dbId = Array.isArray(params.dbId) ? params.dbId[0] : params.dbId;
@@ -159,7 +162,8 @@ export default function OutForDeliveryScreen() {
   }, [dbId, loadTracking]);
 
   const isCompletedRef = useRef(false);
-  const currentOrderStatus = order?.status || tracking?.status || "";
+  const currentOrderStatus =
+    tracking?.raw_status || tracking?.status || order?.status || "";
   const isNoShowPending = currentOrderStatus === "No-Show Pending";
   const isNoShowConfirmed = currentOrderStatus === "No-Show";
   const isDelivered = [
@@ -172,10 +176,34 @@ export default function OutForDeliveryScreen() {
   const isCancelled = currentOrderStatus === "Cancelled" || isNoShowConfirmed;
 
   useEffect(() => {
-    if (isDelivered) {
-      isCompletedRef.current = true;
-    }
+    isCompletedRef.current = isDelivered;
   }, [isDelivered]);
+
+  // Live reaction when store staff confirms No-Show or resumes delivery on the 3s tracking poll
+  useEffect(() => {
+    const liveStatus = tracking?.raw_status || tracking?.status || "";
+    if (!liveStatus) return;
+
+    if (order?.status && liveStatus !== order.status) {
+      reload();
+    }
+
+    const prevStatus = prevStatusRef.current;
+    prevStatusRef.current = liveStatus;
+
+    if (liveStatus === "No-Show" && !noShowConfirmedShownRef.current) {
+      noShowConfirmedShownRef.current = true;
+      isCompletedRef.current = true;
+      setNoShowModalVisible(false);
+      setNoShowConfirmedModalVisible(true);
+    } else if (prevStatus === "No-Show Pending" && liveStatus === "Out for Delivery") {
+      isCompletedRef.current = false;
+      Alert.alert(
+        "Delivery Resumed",
+        "Store staff reached the customer. You can now proceed and complete delivery.",
+      );
+    }
+  }, [tracking?.raw_status, tracking?.status, order?.status, reload]);
 
   const lastSentRef = useRef(0);
 
@@ -718,11 +746,37 @@ export default function OutForDeliveryScreen() {
             Order {String(orderId || "").startsWith("#") ? orderId : `#${orderId}`}
           </Text>
           <Text style={styles.headerSubtitle}>
-            {navigationMode ? "Active Turn-by-Turn Navigation" : "Out for Delivery"}
+            {isNoShowConfirmed
+              ? "No-Show Confirmed — Return to Store"
+              : isNoShowPending
+                ? "No-Show Pending Staff Review"
+                : navigationMode
+                  ? "Active Turn-by-Turn Navigation"
+                  : "Out for Delivery"}
           </Text>
         </View>
         <View style={styles.headerButton} />
       </View>
+
+      {isNoShowPending ? (
+        <View style={styles.topNoShowBannerPending}>
+          <Ionicons name="time-outline" size={16} color="#B45309" />
+          <Text style={styles.topNoShowBannerPendingText} numberOfLines={2}>
+            Awaiting store staff verification on your No-Show report…
+          </Text>
+        </View>
+      ) : isNoShowConfirmed ? (
+        <TouchableOpacity
+          style={styles.topNoShowBannerConfirmed}
+          activeOpacity={0.85}
+          onPress={() => setNoShowConfirmedModalVisible(true)}
+        >
+          <Ionicons name="close-circle" size={17} color="#FFFFFF" />
+          <Text style={styles.topNoShowBannerConfirmedText} numberOfLines={2}>
+            No-Show Confirmed by Staff — Return items to store (Tap for details)
+          </Text>
+        </TouchableOpacity>
+      ) : null}
 
       {/* Fullscreen Map + Turn-by-Turn HUD with Swipe-Up Bottom Sheet Drawer */}
       <View style={styles.fullscreenNavStage}>
@@ -1154,6 +1208,71 @@ export default function OutForDeliveryScreen() {
             </Pressable>
           </Pressable>
         </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Live No-Show Confirmed by Staff Modal */}
+      <Modal
+        visible={noShowConfirmedModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setNoShowConfirmedModalVisible(false)}
+      >
+        <Pressable style={styles.ackModalBackdrop}>
+          <Pressable style={styles.ackModalCard} onPress={(e) => e.stopPropagation()}>
+            <View style={[styles.ackIconWrap, { backgroundColor: "#FEE2E2" }]}>
+              <Ionicons name="close-circle" size={34} color="#DC2626" />
+            </View>
+            <Text style={styles.ackModalTitle}>No-Show Confirmed</Text>
+            <Text style={styles.ackModalBody}>
+              Store staff has verified and closed Order{" "}
+              {String(order?.id || orderId || "").startsWith("#")
+                ? order?.id || orderId
+                : `#${order?.id || orderId}`}{" "}
+              ({tracking?.customer || order?.customer || "Customer"}) as a customer no-show.
+            </Text>
+
+            {tracking?.no_show_notes || order?.no_show_notes ? (
+              <View style={[styles.ackIncidentSummary, { backgroundColor: "#FEF2F2", borderColor: "#FECACA" }]}>
+                <Text style={[styles.ackIncidentLabel, { color: "#991B1B" }]}>Staff Verification Note</Text>
+                <Text style={[styles.ackIncidentText, { color: "#7F1D1D" }]}>
+                  {tracking?.no_show_notes || order?.no_show_notes}
+                </Text>
+                {tracking?.no_show_confirmed_at_label ? (
+                  <Text style={[styles.ackNoticeSubtext, { textAlign: "left", marginTop: 4, marginBottom: 0 }]}>
+                    Confirmed: {tracking.no_show_confirmed_at_label}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+
+            <Text style={styles.ackNoticeSubtext}>
+              Do not leave the food or collect payment. Please return the unclaimed items to the store.
+            </Text>
+
+            <View style={styles.ackActionsRow}>
+              <TouchableOpacity
+                style={styles.ackCancelButton}
+                activeOpacity={0.7}
+                onPress={() => setNoShowConfirmedModalVisible(false)}
+              >
+                <Text style={styles.ackCancelButtonText}>Dismiss</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.ackConfirmButton, { backgroundColor: "#DC2626" }]}
+                activeOpacity={0.85}
+                onPress={() => {
+                  setNoShowConfirmedModalVisible(false);
+                  if (router.canDismiss()) {
+                    router.dismissAll();
+                  }
+                  router.replace("/(driver)/(tabs)/home");
+                }}
+              >
+                <Text style={styles.ackConfirmButtonText}>Back to Home</Text>
+              </TouchableOpacity>
+            </View>
+          </Pressable>
+        </Pressable>
       </Modal>
     </SafeAreaView>
   );
@@ -2014,5 +2133,37 @@ const styles = StyleSheet.create({
     right: 6,
     backgroundColor: "#FFFFFF",
     borderRadius: 12,
+  },
+  topNoShowBannerPending: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#FFFBEB",
+    borderBottomWidth: 1,
+    borderBottomColor: "#FDE68A",
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
+  topNoShowBannerPendingText: {
+    flex: 1,
+    fontFamily: FONT,
+    fontSize: 12.5,
+    fontWeight: "600",
+    color: "#92400E",
+  },
+  topNoShowBannerConfirmed: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#DC2626",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  topNoShowBannerConfirmedText: {
+    flex: 1,
+    fontFamily: FONT,
+    fontSize: 12.5,
+    fontWeight: "700",
+    color: "#FFFFFF",
   },
 });
