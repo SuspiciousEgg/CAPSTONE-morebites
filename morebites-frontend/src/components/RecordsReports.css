@@ -382,6 +382,25 @@
   color: #FFFFFF;
 }
 
+.reports-badge.no-show {
+  background-color: #991B1B;
+  color: #FFFFFF;
+}
+
+.reports-badge.no-show-pending {
+  background-color: #D97706;
+  color: #FFFFFF;
+}
+
+.reports-finance-card.noshow {
+  border-left: 3px solid #DC2626;
+  background: #FEF2F2;
+}
+
+.reports-finance-card.noshow .reports-finance-value {
+  color: #B91C1C;
+}
+
 .reports-badge.cod {
   background-color: #1A1A1A;
   color: #FFFFFF;

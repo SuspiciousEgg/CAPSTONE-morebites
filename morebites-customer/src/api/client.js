@@ -447,6 +447,42 @@ export const driverApi = {
       method: "POST",
       body: { issue, notes },
     }),
+  reportNoShow: (dbId, notes = "", proof = null) => {
+    if (proof) {
+      const form = new FormData();
+      form.append("notes", String(notes || "").trim());
+      if (proof.file) {
+        form.append("no_show_proof", proof.file, proof.fileName || "no-show-proof.jpg");
+      } else {
+        const fileUri = typeof proof === "string" ? proof : proof.uri;
+        let fileName =
+          typeof proof === "object" && proof?.fileName ? proof.fileName : "no-show-proof.jpg";
+        if (!/\.(jpe?g|png|webp)$/i.test(fileName)) {
+          fileName = `${fileName}.jpg`;
+        }
+        const mimeType =
+          typeof proof === "object" && proof?.mimeType
+            ? proof.mimeType
+            : fileName.endsWith(".png")
+              ? "image/png"
+              : "image/jpeg";
+
+        form.append("no_show_proof", {
+          uri: fileUri,
+          name: fileName,
+          type: mimeType,
+        });
+      }
+      return request(`/driver/orders/${dbId}/no-show`, {
+        method: "POST",
+        body: form,
+      });
+    }
+    return request(`/driver/orders/${dbId}/no-show`, {
+      method: "POST",
+      body: { notes: String(notes || "").trim() },
+    });
+  },
   updateLocation: (latitude, longitude) =>
     request("/driver/location", {
       method: "PATCH",

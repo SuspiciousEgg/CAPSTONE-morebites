@@ -1037,6 +1037,14 @@ class CustomerAppController extends Controller
         $user = $this->customerUser($request);
         $customer = $this->ensureCustomerRecord($user);
 
+        if ($customer->isBlocklisted()) {
+            return response()->json([
+                'message' => 'Your account has been restricted from placing new orders due to repeated no-show deliveries. Please contact MoreBites support.',
+                'code' => 'CUSTOMER_BLOCKLISTED',
+                'blocklist_reason' => $customer->blocklist_reason,
+            ], 403);
+        }
+
         $data = $request->validate([
             'idempotency_key' => ['nullable', 'string', 'max:255'],
             'full_name' => ['required', 'string'],
@@ -1312,6 +1320,10 @@ class CustomerAppController extends Controller
             'customer_code' => $customer->customer_code,
             'loyalty_points' => (int) $customer->loyalty_points,
             'points_expire_at' => $customer->points_expire_at?->toIso8601String(),
+            'no_show_count' => (int) ($customer->no_show_count ?? 0),
+            'no_show_risk' => $customer->noShowRiskLevel(),
+            'is_blocklisted' => $customer->isBlocklisted(),
+            'blocklist_reason' => $customer->blocklist_reason,
         ];
     }
 
@@ -1486,6 +1498,10 @@ class CustomerAppController extends Controller
             'status' => $displayStatus,
             'raw_status' => $o->status,
             'cancellation_reason' => $o->cancellation_reason,
+            'no_show_notes' => $o->no_show_notes,
+            'no_show_proof' => Media::url($o->no_show_proof),
+            'no_show_reported_at' => $o->no_show_reported_at?->toIso8601String(),
+            'no_show_confirmed_at' => $o->no_show_confirmed_at?->toIso8601String(),
             'rider_accepted' => $riderAccepted,
             'is_preparing' => $isPreparing,
             'prep_time_min' => $prepSetting->min_prep_time,

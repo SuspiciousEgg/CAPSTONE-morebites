@@ -345,6 +345,98 @@
   background: #EF4444;
 }
 
+.cm-badge.blocklisted {
+  background: #7F1D1D;
+}
+
+.cm-noshow-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.cm-noshow-pill.warning {
+  background: #FEF3C7;
+  color: #B45309;
+}
+
+.cm-noshow-pill.high_risk {
+  background: #FEE2E2;
+  color: #B91C1C;
+}
+
+.cm-noshow-pill.blocklisted {
+  background: #7F1D1D;
+  color: #FFFFFF;
+}
+
+.cm-blocklist-box {
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  border-radius: 10px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cm-blocklist-box.ok {
+  background: #F9FAFB;
+  border-color: #E5E7EB;
+}
+
+.cm-blocklist-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border: none;
+  font-family: inherit;
+}
+
+.cm-blocklist-btn.danger {
+  background: #DC2626;
+  color: #FFFFFF;
+}
+
+.cm-blocklist-btn.danger:hover:not(:disabled) {
+  background: #B91C1C;
+}
+
+.cm-blocklist-btn.reinstate {
+  background: #16A34A;
+  color: #FFFFFF;
+}
+
+.cm-blocklist-btn.reinstate:hover:not(:disabled) {
+  background: #15803D;
+}
+
+.cm-blocklist-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.cm-status-pill.status-no-show {
+  background: #FEE2E2;
+  color: #991B1B;
+}
+
+.cm-status-pill.status-no-show-pending {
+  background: #FEF3C7;
+  color: #B45309;
+}
+
 /* View Action Button */
 .cm-view {
   display: inline-flex;

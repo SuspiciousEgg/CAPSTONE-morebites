@@ -206,11 +206,30 @@ export default function CheckoutScreen() {
     };
   }, [street, barangay, city, landmark, coordinates]);
 
+  const [blocklistInfo, setBlocklistInfo] = useState({ blocked: false, reason: "" });
+
   const loadSavedDetails = useCallback(async () => {
     const user = await authStorage.getUser();
     if (user) {
       setFullName((curr) => curr || user.fullName || "");
       setPhone((curr) => curr || user.phone || "");
+      if (user.is_blocklisted) {
+        setBlocklistInfo({ blocked: true, reason: user.blocklist_reason || "" });
+      }
+    }
+
+    try {
+      const meRes = await customerApi.me();
+      const freshUser = meRes?.user;
+      if (freshUser) {
+        await authStorage.updateUser(freshUser);
+        setBlocklistInfo({
+          blocked: Boolean(freshUser.is_blocklisted),
+          reason: freshUser.blocklist_reason || "",
+        });
+      }
+    } catch {
+      // Ignore offline/network error; backend still enforces blocklist at checkout
     }
 
     let list = [];
@@ -351,6 +370,14 @@ export default function CheckoutScreen() {
   };
 
   const confirmOrder = async () => {
+    if (blocklistInfo.blocked) {
+      Alert.alert(
+        "Account Restricted",
+        blocklistInfo.reason ||
+          "Your account has been restricted from placing new orders due to repeated no-show deliveries. Please contact MoreBites support."
+      );
+      return;
+    }
     if (!validate()) return;
     if (!cartItems.length) {
       Alert.alert("Cart is empty", "Add items before placing an order.");
@@ -518,6 +545,34 @@ export default function CheckoutScreen() {
         <Text style={styles.headerTitle}>Checkout</Text>
         <View style={styles.headerSpacer} />
       </View>
+
+      {blocklistInfo.blocked ? (
+        <View
+          style={{
+            marginHorizontal: 16,
+            marginBottom: 10,
+            padding: 12,
+            borderRadius: 12,
+            backgroundColor: "#FEF2F2",
+            borderWidth: 1,
+            borderColor: "#FCA5A5",
+            flexDirection: "row",
+            alignItems: "flex-start",
+            gap: 8,
+          }}
+        >
+          <Ionicons name="alert-circle" size={20} color="#DC2626" />
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontFamily: FONT, fontSize: 13, fontWeight: "700", color: "#991B1B" }}>
+              Ordering Restricted
+            </Text>
+            <Text style={{ fontFamily: FONT, fontSize: 12, color: "#B91C1C", marginTop: 2 }}>
+              {blocklistInfo.reason ||
+                "Your account is restricted from placing new orders due to repeated no-show deliveries. Please contact MoreBites support."}
+            </Text>
+          </View>
+        </View>
+      ) : null}
 
       <ScrollView
         contentContainerStyle={styles.content}

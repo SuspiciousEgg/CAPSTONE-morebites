@@ -119,6 +119,10 @@ class Notification extends Model
 
         if ($explicitType) {
             $type = $explicitType;
+        } elseif ($order->status === 'No-Show Pending') {
+            $type = 'order_no_show_pending';
+        } elseif ($order->status === 'No-Show') {
+            $type = 'order_no_show';
         } elseif ($isDispatch) {
             $type = 'dispatch';
         } elseif ($order->status === 'Completed' || $order->status === 'Delivered') {
@@ -143,6 +147,8 @@ class Notification extends Model
             'Ready' => $readyTitle,
             'Assigned' => $isOnline ? "Order {$code} rider assigned" : "Order {$code} updated",
             'Cancelled' => "Order {$code} cancelled",
+            'No-Show Pending' => "No-Show reported on {$code}",
+            'No-Show' => "Order {$code} marked No-Show",
             'Preparing' => $hasExistingAdminNotif ? "Order {$code} is being prepared" : "New order {$code} received",
             'Pending' => "New order {$code} received",
             default => $hasExistingAdminNotif ? "Order {$code} updated" : "New order {$code} received",
@@ -162,6 +168,12 @@ class Notification extends Model
             'Cancelled' => $order->cancellation_reason
                 ? "Order {$code} for {$order->customer_name} has been cancelled ({$order->cancellation_reason})."
                 : "Order {$code} for {$order->customer_name} has been cancelled.",
+            'No-Show Pending' => $order->no_show_notes
+                ? "Rider reported customer no-show on {$code} for {$order->customer_name}: {$order->no_show_notes}"
+                : "Rider reported customer no-show on {$code} for {$order->customer_name}. Please verify and confirm.",
+            'No-Show' => $order->no_show_notes
+                ? "Order {$code} for {$order->customer_name} was confirmed as No-Show ({$order->no_show_notes})."
+                : "Order {$code} for {$order->customer_name} was confirmed as No-Show.",
             'Preparing' => $hasExistingAdminNotif ? "Order {$code} for {$order->customer_name} is now being prepared in the kitchen." : "A new order has been placed by {$order->customer_name}.",
             'Pending' => "A new order has been placed by {$order->customer_name}.",
             default => "Order {$code} for {$order->customer_name} status updated to {$order->status}.",
@@ -215,6 +227,8 @@ class Notification extends Model
                 'Assigned' => $isOnline ? "Order {$code} assigned" : "Order {$code} updated",
                 'Delivered', 'Completed' => "Order {$code} delivered",
                 'Cancelled' => "Order {$code} cancelled",
+                'No-Show Pending' => "Delivery attempt for {$code}",
+                'No-Show' => "Order {$code} marked as No-Show",
                 'Pending' => "Order {$code} placed",
                 default => "Order {$code} confirmed",
             };
@@ -232,6 +246,8 @@ class Notification extends Model
                 'Cancelled' => $order->cancellation_reason
                     ? "Order {$code} has been cancelled. Reason: {$order->cancellation_reason}."
                     : "Order {$code} has been cancelled.",
+                'No-Show Pending' => "Our rider attempted to deliver Order {$code} but could not reach you. Please answer our store call right away.",
+                'No-Show' => "Order {$code} was closed as a customer no-show because delivery could not be completed. Repeated no-shows may restrict your account.",
                 'Pending' => "Your order {$code} has been received and is awaiting confirmation.",
                 default => "Order {$code} confirmed. Your order is being processed",
             };
@@ -279,6 +295,8 @@ class Notification extends Model
                 'Picked Up', 'Out for Delivery' => "Order {$code} is out for delivery.",
                 'Delivered', 'Completed' => "Order {$code} has been completed.",
                 'Cancelled' => "Order {$code} has been cancelled.",
+                'No-Show Pending' => "No-Show review pending for {$code}.",
+                'No-Show' => "Order {$code} confirmed as No-Show.",
                 default => "Order {$code} updated ({$order->status}).",
             };
 
@@ -291,6 +309,8 @@ class Notification extends Model
                 'Cancelled' => $order->cancellation_reason
                     ? "Order {$code} for {$order->customer_name} was cancelled ({$order->cancellation_reason})."
                     : "Order {$code} for {$order->customer_name} was cancelled.",
+                'No-Show Pending' => "Your no-show report for Order {$code} has been sent to store staff for verification.",
+                'No-Show' => "Staff confirmed Order {$code} as a customer no-show. You may return to the store.",
                 default => "Order {$code} status is now {$order->status}.",
             };
 
@@ -391,6 +411,59 @@ class Notification extends Model
                     'order_id' => $order->id,
                     'order_code' => $code,
                     'status' => $order->status,
+                ],
+            ]);
+        }
+
+        return $adminNotification;
+    }
+
+    public static function createNoShowReportedNotification(Order $order, User $driver, ?string $notes = null): self
+    {
+        $rawCode = (string) $order->order_code;
+        $code = str_starts_with($rawCode, '#') ? $rawCode : '#'.$rawCode;
+        $riderName = $driver->name ?: 'Rider';
+
+        $title = "No-Show reported on {$code}";
+        $message = "Rider {$riderName} reported customer no-show on Order {$code} ({$order->customer_name})"
+            .($notes ? ": {$notes}" : '. Please verify and confirm.');
+
+        $adminNotification = self::create([
+            'user_id' => null,
+            'title' => $title,
+            'message' => $message,
+            'type' => 'order_no_show_pending',
+            'tab' => 'Orders',
+            'nav' => 'Orders',
+            'is_read' => false,
+            'data' => [
+                'order_id' => $order->id,
+                'order_code' => $code,
+                'status' => 'No-Show Pending',
+                'driver_id' => $driver->id,
+                'driver_name' => $riderName,
+                'notes' => $notes,
+            ],
+        ]);
+
+        $customerUserId = $order->customer?->user_id;
+        if (! $customerUserId && $order->customer_id) {
+            $customerUserId = Customer::query()->where('id', $order->customer_id)->value('user_id');
+        }
+
+        if ($customerUserId) {
+            self::create([
+                'user_id' => $customerUserId,
+                'title' => "Delivery attempt for {$code}",
+                'message' => "Our rider attempted to deliver Order {$code} but could not reach you. Please answer our store call right away.",
+                'type' => 'customer_order_status',
+                'tab' => 'Orders',
+                'nav' => 'Orders',
+                'is_read' => false,
+                'data' => [
+                    'order_id' => $order->id,
+                    'order_code' => $code,
+                    'status' => 'No-Show Pending',
                 ],
             ]);
         }

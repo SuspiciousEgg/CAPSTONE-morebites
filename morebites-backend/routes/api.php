@@ -72,6 +72,7 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
         Route::patch('/driver/orders/{order}/status', [DriverAppController::class, 'updateOrderStatus']);
         Route::post('/driver/orders/{order}/status', [DriverAppController::class, 'updateOrderStatus']);
         Route::post('/driver/orders/{order}/report', [DriverAppController::class, 'reportIssue']);
+        Route::post('/driver/orders/{order}/no-show', [DriverAppController::class, 'reportNoShow']);
 
         Route::patch('/deliveries/{order}/location', [TrackingController::class, 'updateDeliveryLocation']);
         Route::post('/deliveries/{order}/location', [TrackingController::class, 'updateDeliveryLocation']);
@@ -104,6 +105,8 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
         Route::get('/orders', [OrderController::class, 'index']);
         Route::post('/orders', [OrderController::class, 'store']);
         Route::patch('/orders/{order}/status', [OrderController::class, 'updateStatus']);
+        Route::post('/orders/{order}/confirm-no-show', [OrderController::class, 'confirmNoShow']);
+        Route::post('/orders/{order}/resume-delivery', [OrderController::class, 'resumeDelivery']);
         Route::get('/orders/{order}/tracking', [TrackingController::class, 'show']);
     });
 
@@ -178,6 +181,8 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
     Route::middleware(['page.access:Customers', 'not.cashier:Customers'])->group(function () {
         Route::get('/customers', [CustomerController::class, 'index']);
         Route::get('/customers/{customer}', [CustomerController::class, 'show']);
+        Route::post('/customers/{customer}/blocklist', [CustomerController::class, 'blocklist']);
+        Route::post('/customers/{customer}/reinstate', [CustomerController::class, 'reinstate']);
     });
 
     Route::middleware(['page.access:Account', 'not.cashier'])->group(function () {

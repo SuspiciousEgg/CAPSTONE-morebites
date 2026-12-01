@@ -58,6 +58,8 @@ const STATUS_ICONS = {
   Completed: "checkmark-circle-outline",
   Preparing: "flame-outline",
   Pending: "time-outline",
+  "No-Show Pending": "alert-circle-outline",
+  "No-Show": "close-circle-outline",
   Cancelled: "close-circle-outline",
 };
 
@@ -84,7 +86,7 @@ function StatusIndicator({ status, prepLabel }) {
 function OrderCard({ order, onViewDetails, onViewProof }) {
   const canTrack =
     TRACKABLE_STATUSES.includes(order.status) ||
-    (!["Delivered", "Completed", "Cancelled"].includes(order.status) && Boolean(order.status));
+    (!["Delivered", "Completed", "Cancelled", "No-Show"].includes(order.status) && Boolean(order.status));
   const proofUri = mediaUrl(order.proof_of_delivery);
   const showProofBtn =
     !canTrack &&
@@ -293,6 +295,55 @@ function OrderDetailsModal({ visible, order, onClose, onViewProof }) {
                   </Text>
                   <Text style={{ fontFamily: FONT, fontSize: 12.5, color: "#B91C1C", marginTop: 1 }}>
                     {order.cancellation_reason}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
+
+            {(order.status === "No-Show Pending" || order.status === "No-Show") ? (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "flex-start",
+                  gap: 8,
+                  backgroundColor: order.status === "No-Show" ? "#FEF2F2" : "#FFFBEB",
+                  borderColor: order.status === "No-Show" ? "#FECACA" : "#FDE68A",
+                  borderWidth: 1,
+                  borderRadius: 10,
+                  padding: 10,
+                  marginBottom: 14,
+                }}
+              >
+                <Ionicons
+                  name={order.status === "No-Show" ? "close-circle" : "alert-circle"}
+                  size={18}
+                  color={order.status === "No-Show" ? "#DC2626" : "#D97706"}
+                />
+                <View style={{ flex: 1 }}>
+                  <Text
+                    style={{
+                      fontFamily: FONT,
+                      fontSize: 12.5,
+                      fontWeight: "700",
+                      color: order.status === "No-Show" ? "#991B1B" : "#B45309",
+                    }}
+                  >
+                    {order.status === "No-Show"
+                      ? "Delivery Closed — Customer No-Show"
+                      : "Delivery Attempt — Store Review in Progress"}
+                  </Text>
+                  <Text
+                    style={{
+                      fontFamily: FONT,
+                      fontSize: 12,
+                      color: order.status === "No-Show" ? "#B91C1C" : "#92400E",
+                      marginTop: 2,
+                    }}
+                  >
+                    {order.no_show_notes ||
+                      (order.status === "No-Show"
+                        ? "Our rider could not complete delivery. Repeated no-shows may restrict your account."
+                        : "Our rider could not reach you at the drop-off address. Please answer our store call right away.")}
                   </Text>
                 </View>
               </View>

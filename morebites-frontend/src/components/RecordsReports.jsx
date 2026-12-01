@@ -236,6 +236,8 @@ function getStatusBadgeClass(status) {
   if (s === 'out-for-delivery' || s === 'out for delivery') return 'out-for-delivery'
   if (s === 'pending') return 'pending'
   if (s === 'cancelled') return 'cancelled'
+  if (s === 'no-show') return 'no-show'
+  if (s === 'no-show-pending') return 'no-show-pending'
   return 'preparing'
 }
 
@@ -276,6 +278,9 @@ export default function RecordsReports({ user: propUser }) {
         if (d.delivery_finance?.gas_expenses) {
           setGasExpenses(Array.isArray(d.delivery_finance.gas_expenses) ? d.delivery_finance.gas_expenses : [])
         }
+        if (d.no_show_summary) {
+          setNoShowSummary(d.no_show_summary)
+        }
         if (Array.isArray(d.drivers)) {
           setDriversList(d.drivers)
         }
@@ -292,6 +297,12 @@ export default function RecordsReports({ user: propUser }) {
       .finally(() => setLoading(false))
   }, [])
   const [gasExpenses, setGasExpenses] = useState([])
+  const [noShowSummary, setNoShowSummary] = useState({
+    no_show_count: 0,
+    pending_review_count: 0,
+    no_show_loss: 0,
+    recent_no_shows: [],
+  })
   const [driversList, setDriversList] = useState([])
   const [gasModalOpen, setGasModalOpen] = useState(false)
   const [gasHistoryOpen, setGasHistoryOpen] = useState(false)
@@ -978,6 +989,20 @@ export default function RecordsReports({ user: propUser }) {
     const totalGas = filteredGas.reduce((acc, e) => acc + (Number(e.amount) || 0), 0)
     const netMargin = feesCollected - totalGas
 
+    const dateScopedSales = filterArrayByDateRange(allRecords, startDate, endDate, 'datetime')
+    const confirmedNoShows = dateScopedSales.filter(
+      (r) => String(r.status || '').toLowerCase() === 'no-show'
+    )
+    const pendingNoShows = dateScopedSales.filter(
+      (r) => String(r.status || '').toLowerCase() === 'no-show pending'
+    )
+    const hasFilter = Boolean(startDate || endDate)
+    const noShowCount = hasFilter ? confirmedNoShows.length : (noShowSummary?.no_show_count ?? confirmedNoShows.length)
+    const noShowPendingCount = hasFilter ? pendingNoShows.length : (noShowSummary?.pending_review_count ?? pendingNoShows.length)
+    const noShowLoss = hasFilter
+      ? confirmedNoShows.reduce((acc, r) => acc + (Number(r.amount) || 0), 0)
+      : (noShowSummary?.no_show_loss ?? confirmedNoShows.reduce((acc, r) => acc + (Number(r.amount) || 0), 0))
+
     return {
       feesCollected,
       completedDeliveries: completedDelivs.length,
@@ -985,8 +1010,11 @@ export default function RecordsReports({ user: propUser }) {
       expenseCount: filteredGas.length,
       netMargin,
       filteredGasExpenses: filteredGas,
+      noShowCount,
+      noShowPendingCount,
+      noShowLoss,
     }
-  }, [filteredDeliveries, gasExpenses, startDate, endDate])
+  }, [filteredDeliveries, gasExpenses, allRecords, noShowSummary, startDate, endDate])
 
   const fetchGasExpenses = async () => {
     try {
@@ -1265,6 +1293,8 @@ export default function RecordsReports({ user: propUser }) {
                   <option>Ready</option>
                   <option>Out for Delivery</option>
                   <option>Pending</option>
+                  <option>No-Show Pending</option>
+                  <option>No-Show</option>
                   <option>Cancelled</option>
                 </CustomSelect>
               </>
@@ -1321,7 +1351,10 @@ export default function RecordsReports({ user: propUser }) {
                   <option>All Statuses</option>
                   <option>Preparing</option>
                   <option>Out for Delivery</option>
+                  <option>No-Show Pending</option>
+                  <option>No-Show</option>
                   <option>Completed</option>
+                  <option>Cancelled</option>
                 </CustomSelect>
               </>
             )}
@@ -1476,6 +1509,18 @@ export default function RecordsReports({ user: propUser }) {
                       {deliveryFinanceCalculated.feesCollected > 0
                         ? `${Math.round((deliveryFinanceCalculated.netMargin / deliveryFinanceCalculated.feesCollected) * 100)}% margin`
                         : 'Inflow vs gas cost'}
+                    </span>
+                  </div>
+
+                  <div className="reports-finance-card noshow">
+                    <span className="reports-finance-label">No-Show Loss (Unrecovered)</span>
+                    <span className="reports-finance-value">{peso(deliveryFinanceCalculated.noShowLoss)}</span>
+                    <span className="reports-finance-sub">
+                      {deliveryFinanceCalculated.noShowCount}{' '}
+                      {deliveryFinanceCalculated.noShowCount === 1 ? 'no-show' : 'no-shows'}
+                      {deliveryFinanceCalculated.noShowPendingCount > 0
+                        ? ` · ${deliveryFinanceCalculated.noShowPendingCount} pending review`
+                        : ' · ingredients not restocked'}
                     </span>
                   </div>
                 </div>
@@ -1878,6 +1923,8 @@ export default function RecordsReports({ user: propUser }) {
                   <option>Ready</option>
                   <option>Out for Delivery</option>
                   <option>Pending</option>
+                  <option>No-Show Pending</option>
+                  <option>No-Show</option>
                   <option>Cancelled</option>
                 </CustomSelect>
                 <p style={{ margin: '4px 0 0 2px', fontSize: '12px', color: '#6B7280' }}>

@@ -129,6 +129,8 @@ class DriverAppController extends Controller
 
         abort_if($order->status === 'Completed', 422, 'Customer rating cannot be modified after the order is completed.');
         abort_if($order->status === 'Cancelled', 422, 'Cancelled orders cannot be updated.');
+        abort_if($order->status === 'No-Show', 422, 'Confirmed no-show orders cannot be updated.');
+        abort_if($order->status === 'No-Show Pending', 422, 'This order is awaiting staff no-show review.');
 
         $data = $request->validate([
             'status' => ['required', 'string', Rule::in(self::DRIVER_STATUSES)],
@@ -342,6 +344,57 @@ class DriverAppController extends Controller
         ]);
     }
 
+    public function reportNoShow(Request $request, Order $order)
+    {
+        $user = $this->driverUser($request);
+        abort_unless((int) $order->driver_id === (int) $user->id, 403);
+
+        abort_if(in_array($order->status, ['Completed', 'Delivered'], true), 422, 'Completed orders cannot be marked as no-show.');
+        abort_if($order->status === 'Cancelled', 422, 'Cancelled orders cannot be marked as no-show.');
+        abort_if($order->status === 'No-Show', 422, 'This order is already confirmed as a no-show.');
+        abort_if($order->status === 'No-Show Pending', 422, 'A no-show report is already pending staff review for this order.');
+        abort_unless(
+            in_array($order->status, ['Assigned', 'Picked Up', 'Out for Delivery'], true),
+            422,
+            'No-show can only be reported for active dispatched deliveries.'
+        );
+
+        $data = $request->validate([
+            'notes' => ['required', 'string', 'max:1000'],
+            'no_show_proof' => ['nullable', 'image', 'max:8192'],
+        ]);
+
+        $payload = [
+            'status' => 'No-Show Pending',
+            'no_show_reported_at' => now(),
+            'no_show_reported_by' => $user->id,
+            'no_show_notes' => trim((string) $data['notes']),
+        ];
+
+        if ($request->hasFile('no_show_proof')) {
+            $path = $request->file('no_show_proof')->store('proofs', 'public');
+            $payload['no_show_proof'] = '/storage/'.$path;
+        }
+
+        $order->update($payload);
+
+        ActivityLog::query()->create([
+            'actor' => $user->name,
+            'action' => 'Driver reported customer No-Show on '.$order->order_code.': '.$payload['no_show_notes'],
+        ]);
+
+        Notification::createNoShowReportedNotification(
+            $order->fresh()->load('customer'),
+            $user,
+            $payload['no_show_notes']
+        );
+
+        return response()->json([
+            'message' => 'No-show report submitted. Store staff has been notified to verify.',
+            'data' => $this->orderPayload($order->fresh()->load(['items', 'customer'])),
+        ]);
+    }
+
     private function driverUser(Request $request): User
     {
         $user = $request->user();
@@ -484,6 +537,10 @@ class DriverAppController extends Controller
             'assigned_at' => $o->assigned_at?->toIso8601String(),
             'delivered_at' => $o->delivered_at?->toIso8601String(),
             'proof_of_delivery' => Media::url($o->proof_of_delivery),
+            'no_show_notes' => $o->no_show_notes,
+            'no_show_proof' => Media::url($o->no_show_proof),
+            'no_show_reported_at' => $o->no_show_reported_at?->toIso8601String(),
+            'no_show_confirmed_at' => $o->no_show_confirmed_at?->toIso8601String(),
             'customer_rating' => ($o->rider_rating ?? $o->customer_rating) ? (int) ($o->rider_rating ?? $o->customer_rating) : null,
             'rider_rating' => $o->rider_rating ? (int) $o->rider_rating : null,
             'food_rating' => $o->food_rating ? (int) $o->food_rating : null,

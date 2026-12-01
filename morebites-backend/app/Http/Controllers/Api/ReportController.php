@@ -78,6 +78,8 @@ class ReportController extends Controller
                 'payment' => $o->payment_method ?: 'COD',
                 'status' => $o->status ?: 'Preparing',
                 'cancellation_reason' => $o->cancellation_reason,
+                'no_show_notes' => $o->no_show_notes,
+                'no_show_proof' => \App\Support\Media::url($o->no_show_proof),
                 'proof_of_delivery' => \App\Support\Media::url($o->proof_of_delivery),
             ];
         })->values();
@@ -125,6 +127,13 @@ class ReportController extends Controller
                     $remarks = $incidentText !== ''
                         ? "{$cancelText}; {$incidentText}"
                         : $cancelText;
+                } elseif (in_array($o->status, ['No-Show', 'No-Show Pending'], true)) {
+                    $noShowText = $o->no_show_notes
+                        ? "{$o->status}: {$o->no_show_notes}"
+                        : ($o->status === 'No-Show' ? 'Customer No-Show (Unrecovered Loss)' : 'No-Show reported — pending verification');
+                    $remarks = $incidentText !== ''
+                        ? "{$noShowText}; {$incidentText}"
+                        : $noShowText;
                 } else {
                     $remarks = $incidentText !== ''
                         ? $incidentText
@@ -162,11 +171,13 @@ class ReportController extends Controller
                     'delivery_fee' => (float) ($o->delivery_fee ?? 40.0),
                     'status' => $o->status ?: 'Preparing',
                     'cancellation_reason' => $o->cancellation_reason,
+                    'no_show_notes' => $o->no_show_notes,
+                    'no_show_proof' => \App\Support\Media::url($o->no_show_proof),
                     'type' => $o->order_type,
                     'order_type' => $o->order_type,
                     'reported_issues' => $issues,
                     'remarks' => $remarks,
-                    'proof_of_delivery' => \App\Support\Media::url($o->proof_of_delivery),
+                    'proof_of_delivery' => \App\Support\Media::url($o->proof_of_delivery ?: $o->no_show_proof),
                 ];
             })->values();
 
@@ -404,6 +415,42 @@ class ReportController extends Controller
             'gas_expenses' => $gasExpenses,
         ];
 
+        // Dedicated No-Show Loss metrics (kept separate from Completed sales & delivery fees)
+        $noShowBaseQuery = Order::query()
+            ->realOrderCodes()
+            ->with(['driver:id,name', 'customer:id,full_name,no_show_count']);
+        if ($from) {
+            $noShowBaseQuery->where('created_at', '>=', $from);
+        }
+        if ($to) {
+            $noShowBaseQuery->where('created_at', '<=', $to);
+        }
+
+        $confirmedNoShows = (clone $noShowBaseQuery)
+            ->where('status', 'No-Show')
+            ->latest('no_show_confirmed_at')
+            ->latest('id')
+            ->get();
+        $pendingNoShowsCount = (clone $noShowBaseQuery)
+            ->where('status', 'No-Show Pending')
+            ->count();
+
+        $noShowSummary = [
+            'no_show_count' => $confirmedNoShows->count(),
+            'pending_review_count' => $pendingNoShowsCount,
+            'no_show_loss' => (float) $confirmedNoShows->sum('total'),
+            'recent_no_shows' => $confirmedNoShows->take(10)->map(fn (Order $o) => [
+                'id' => $o->order_code,
+                'db_id' => $o->id,
+                'customer' => $o->customer_name ?: ($o->customer?->full_name ?? 'Customer'),
+                'driver' => $o->driver?->name ?? 'Unassigned',
+                'amount' => (float) $o->total,
+                'notes' => $o->no_show_notes,
+                'proof' => \App\Support\Media::url($o->no_show_proof),
+                'confirmed_at' => \App\Support\ManilaTime::format($o->no_show_confirmed_at ?? $o->updated_at, 'M d, Y g:i A'),
+            ])->values(),
+        ];
+
         $drivers = User::query()
             ->where(function ($q) {
                 $q->where('role', 'driver')
@@ -438,6 +485,7 @@ class ReportController extends Controller
                 'customer_records' => $dataset['customer_records'],
                 'top_items' => $dataset['top_items'],
                 'delivery_finance' => $deliveryFinance,
+                'no_show_summary' => $noShowSummary,
                 'drivers' => $drivers,
                 'exports' => $exports,
                 'tab' => $tab,

@@ -1,0 +1,298 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Customer;
+use App\Models\InventoryBatch;
+use App\Models\InventoryItem;
+use App\Models\MenuItem;
+use App\Models\Notification;
+use App\Models\Order;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+class NoShowWorkflowTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $owner;
+    private User $driver;
+    private User $customerUser;
+    private Customer $customer;
+    private InventoryItem $dough;
+    private MenuItem $pizza;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->owner = User::factory()->create([
+            'role' => 'super_admin',
+            'status' => 'Active',
+            'allowed_pages' => ['Dashboard', 'Orders', 'Menu', 'Inventory', 'Dispatch', 'Reports', 'Customers'],
+        ]);
+
+        $this->driver = User::factory()->create([
+            'name' => 'Rider Juan',
+            'role' => 'driver',
+            'phone' => '09171112222',
+            'status' => 'Active',
+        ]);
+
+        $this->customerUser = User::factory()->create([
+            'name' => 'NoShow Tester',
+            'role' => 'customer',
+            'phone' => '09179998888',
+            'status' => 'Active',
+        ]);
+
+        $this->customer = Customer::create([
+            'user_id' => $this->customerUser->id,
+            'full_name' => 'NoShow Tester',
+            'phone' => '09179998888',
+            'delivery_address' => 'Poblacion, Dangcagan',
+            'status' => 'ACTIVE',
+            'registered_at' => now(),
+        ]);
+
+        $this->dough = InventoryItem::create([
+            'name' => 'Pizza Dough',
+            'category' => 'Ingredients',
+            'stock' => 20,
+            'unit' => 'pcs',
+            'reorder_level' => 2,
+        ]);
+        InventoryBatch::create([
+            'inventory_item_id' => $this->dough->id,
+            'batch_no' => 'DOUGH-NS-01',
+            'stock' => 20,
+            'initial_stock' => 20,
+            'date_placed' => now()->toDateString(),
+            'expiry_date' => now()->addDays(30)->toDateString(),
+            'status' => 'Sufficient',
+        ]);
+
+        $this->pizza = MenuItem::create([
+            'name' => 'Classic Cheese Pizza',
+            'category' => 'Pizza',
+            'price' => 300.00,
+            'has_sizes' => false,
+            'available' => true,
+        ]);
+
+        $this->pizza->ingredients()->create([
+            'inventory_item_id' => $this->dough->id,
+            'qty_per_serving' => 1,
+            'unit' => 'pcs',
+        ]);
+    }
+
+    private function placeCustomerOrder(): Order
+    {
+        Sanctum::actingAs($this->customerUser);
+
+        $res = $this->postJson('/api/customer/orders', [
+            'full_name' => 'NoShow Tester',
+            'phone' => '09179998888',
+            'delivery_address' => 'Poblacion, Dangcagan',
+            'payment_method' => 'COD',
+            'latitude' => 7.6110,
+            'longitude' => 125.0040,
+            'items' => [
+                [
+                    'menu_item_id' => $this->pizza->id,
+                    'name' => 'Classic Cheese Pizza',
+                    'qty' => 1,
+                    'unit_price' => 300.00,
+                ],
+            ],
+        ]);
+
+        $res->assertStatus(201);
+
+        return Order::query()->findOrFail($res->json('data.db_id'));
+    }
+
+    public function test_driver_reports_no_show_with_photo_and_staff_can_resume_delivery(): void
+    {
+        Storage::fake('public');
+
+        $order = $this->placeCustomerOrder();
+        $order->update([
+            'driver_id' => $this->driver->id,
+            'status' => 'Out for Delivery',
+            'assigned_at' => now(),
+        ]);
+
+        // Driver reports No-Show with gate photo proof (1x1 valid PNG, no GD extension required)
+        Sanctum::actingAs($this->driver);
+        $tinyPng = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=');
+        $photo = UploadedFile::fake()->createWithContent('gate-proof.png', $tinyPng);
+
+        $reportRes = $this->post('/api/driver/orders/'.$order->id.'/no-show', [
+            'notes' => 'Waited 15 mins at gate, phone unreachable.',
+            'no_show_proof' => $photo,
+        ], ['Accept' => 'application/json']);
+
+        $reportRes->assertStatus(200);
+        $reportRes->assertJsonPath('data.status', 'No-Show Pending');
+        $this->assertNotEmpty($reportRes->json('data.no_show_proof'));
+
+        $order->refresh();
+        $this->assertSame('No-Show Pending', $order->status);
+        $this->assertNotNull($order->no_show_reported_at);
+        $this->assertSame($this->driver->id, $order->no_show_reported_by);
+
+        // Staff notification created for No-Show review
+        $this->assertTrue(
+            Notification::query()
+                ->whereNull('user_id')
+                ->where('type', 'order_no_show_pending')
+                ->exists()
+        );
+
+        // Ingredients remain deducted
+        $this->dough->refresh();
+        $this->assertEquals(19.0, (float) $this->dough->stock);
+
+        // Staff calls customer, reaches them, and resumes delivery
+        Sanctum::actingAs($this->owner);
+        $resumeRes = $this->postJson('/api/orders/'.$order->id.'/resume-delivery');
+        $resumeRes->assertStatus(200);
+        $resumeRes->assertJsonPath('data.status', 'Out for Delivery');
+
+        $this->customer->refresh();
+        $this->assertSame(0, (int) $this->customer->no_show_count);
+    }
+
+    public function test_confirming_no_show_keeps_ingredients_deducted_tracks_loss_and_enforces_three_strike_blocklist(): void
+    {
+        // Strike 1
+        $order1 = $this->placeCustomerOrder();
+        $order1->update(['driver_id' => $this->driver->id, 'status' => 'Out for Delivery']);
+
+        Sanctum::actingAs($this->driver);
+        $this->postJson('/api/driver/orders/'.$order1->id.'/no-show', [
+            'notes' => 'No answer at drop-off.',
+        ])->assertStatus(200);
+
+        Sanctum::actingAs($this->owner);
+        $confirm1 = $this->postJson('/api/orders/'.$order1->id.'/confirm-no-show', [
+            'notes' => 'Store confirmed unreachable after 2 calls.',
+        ]);
+        $confirm1->assertStatus(200);
+        $confirm1->assertJsonPath('data.status', 'No-Show');
+        $confirm1->assertJsonPath('auto_blocklisted', false);
+        $confirm1->assertJsonPath('customer_no_show_count', 1);
+
+        // Cooked dough is NOT restocked (20 -> 19)
+        $this->dough->refresh();
+        $this->assertEquals(19.0, (float) $this->dough->stock);
+
+        // Customer has 1 strike (warning)
+        $this->customer->refresh();
+        $this->assertSame(1, (int) $this->customer->no_show_count);
+        $this->assertSame('warning', $this->customer->noShowRiskLevel());
+        $this->assertFalse($this->customer->isBlocklisted());
+
+        // Reports track No-Show Loss separately without inflating Total Sales Today
+        $reportRes = $this->getJson('/api/reports');
+        $reportRes->assertStatus(200);
+        $this->assertEquals(0.0, (float) $reportRes->json('data.stats.total_sales_today'));
+        $this->assertSame(1, (int) $reportRes->json('data.no_show_summary.no_show_count'));
+        $this->assertEquals((float) $order1->total, (float) $reportRes->json('data.no_show_summary.no_show_loss'));
+
+        // Strike 2 -> high_risk
+        $order2 = $this->placeCustomerOrder();
+        $order2->update(['driver_id' => $this->driver->id, 'status' => 'Out for Delivery']);
+
+        // Order list surfaces prior no-show risk badge for staff
+        Sanctum::actingAs($this->owner);
+        $ordersListRes = $this->getJson('/api/orders');
+        $order2Payload = collect($ordersListRes->json('data'))->firstWhere('db_id', $order2->id);
+        $this->assertSame(1, $order2Payload['customer_no_show_count']);
+        $this->assertSame('warning', $order2Payload['customer_no_show_risk']);
+
+        $this->postJson('/api/orders/'.$order2->id.'/confirm-no-show', [
+            'notes' => 'Second no-show.',
+        ])->assertStatus(200)->assertJsonPath('auto_blocklisted', false);
+
+        $this->customer->refresh();
+        $this->assertSame(2, (int) $this->customer->no_show_count);
+        $this->assertSame('high_risk', $this->customer->noShowRiskLevel());
+
+        // Strike 3 -> automatic blocklist
+        $order3 = $this->placeCustomerOrder();
+        $order3->update(['driver_id' => $this->driver->id, 'status' => 'Out for Delivery']);
+
+        Sanctum::actingAs($this->owner);
+        $confirm3 = $this->postJson('/api/orders/'.$order3->id.'/confirm-no-show', [
+            'notes' => 'Third no-show.',
+        ]);
+        $confirm3->assertStatus(200);
+        $confirm3->assertJsonPath('auto_blocklisted', true);
+        $confirm3->assertJsonPath('customer_no_show_count', 3);
+
+        $this->customer->refresh();
+        $this->assertTrue($this->customer->isBlocklisted());
+        $this->assertSame('BLOCKLISTED', $this->customer->status);
+
+        // Stock was deducted for all 3 cooked pizzas and never restocked (20 - 3 = 17)
+        $this->dough->refresh();
+        $this->assertEquals(17.0, (float) $this->dough->stock);
+
+        // 4th order attempt is blocked with HTTP 403
+        Sanctum::actingAs($this->customerUser);
+        $blockedRes = $this->postJson('/api/customer/orders', [
+            'full_name' => 'NoShow Tester',
+            'phone' => '09179998888',
+            'delivery_address' => 'Poblacion, Dangcagan',
+            'payment_method' => 'COD',
+            'latitude' => 7.6110,
+            'longitude' => 125.0040,
+            'items' => [
+                [
+                    'menu_item_id' => $this->pizza->id,
+                    'name' => 'Classic Cheese Pizza',
+                    'qty' => 1,
+                    'unit_price' => 300.00,
+                ],
+            ],
+        ]);
+        $blockedRes->assertStatus(403);
+        $blockedRes->assertJsonPath('code', 'CUSTOMER_BLOCKLISTED');
+
+        // Owner reinstates customer and resets strikes
+        Sanctum::actingAs($this->owner);
+        $reinstateRes = $this->postJson('/api/customers/'.$this->customer->id.'/reinstate', [
+            'reset_strikes' => true,
+        ]);
+        $reinstateRes->assertStatus(200);
+        $reinstateRes->assertJsonPath('data.is_blocklisted', false);
+        $reinstateRes->assertJsonPath('data.no_show_count', 0);
+
+        // Customer can place orders again after reinstatement
+        $order4 = $this->placeCustomerOrder();
+        $this->assertNotNull($order4->id);
+    }
+
+    public function test_pre_cook_cancellation_still_restocks_ingredients(): void
+    {
+        $order = $this->placeCustomerOrder();
+        $this->dough->refresh();
+        $this->assertEquals(19.0, (float) $this->dough->stock);
+
+        Sanctum::actingAs($this->owner);
+        $this->patchJson('/api/orders/'.$order->id.'/status', [
+            'status' => 'Cancelled',
+            'cancellation_reason' => 'Customer changed mind before cooking',
+        ])->assertStatus(200);
+
+        $this->dough->refresh();
+        $this->assertEquals(20.0, (float) $this->dough->stock);
+    }
+}

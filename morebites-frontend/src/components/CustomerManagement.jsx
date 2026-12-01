@@ -13,6 +13,8 @@ import {
   LuShoppingCart,
   LuCalendar,
   LuCheck,
+  LuTriangleAlert,
+  LuShieldAlert,
 } from 'react-icons/lu'
 import { customersApi, mediaUrl } from '../api/client'
 import EmptyState from './EmptyState'
@@ -145,6 +147,64 @@ export default function CustomerManagement() {
   const [openFilter, setOpenFilter] = useState(null)
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState(null)
+  const [blockReason, setBlockReason] = useState('')
+  const [resetStrikesOnReinstate, setResetStrikesOnReinstate] = useState(false)
+  const [updatingStatus, setUpdatingStatus] = useState(false)
+
+  async function reloadCustomers() {
+    try {
+      const r = await customersApi.list()
+      const list = r.data?.data || r.data || []
+      setCustomers(list)
+      if (r.data?.meta?.stats) {
+        setCustomerStats(r.data.meta.stats)
+      }
+      if (selected?.db_id) {
+        const fresh = list.find((item) => item.db_id === selected.db_id)
+        if (fresh) {
+          setSelected((prev) => (prev ? { ...prev, ...fresh } : prev))
+        }
+      }
+    } catch (err) {
+      console.error(err)
+    }
+  }
+
+  async function handleBlocklistCustomer() {
+    if (!selected?.db_id || updatingStatus) return
+    setUpdatingStatus(true)
+    try {
+      const res = await customersApi.blocklist(selected.db_id, blockReason.trim())
+      const updated = res.data?.data
+      if (updated) {
+        setSelected((prev) => (prev ? { ...prev, ...updated } : prev))
+      }
+      setBlockReason('')
+      await reloadCustomers()
+    } catch (err) {
+      alert(err?.response?.data?.message || 'Failed to blocklist customer.')
+    } finally {
+      setUpdatingStatus(false)
+    }
+  }
+
+  async function handleReinstateCustomer() {
+    if (!selected?.db_id || updatingStatus) return
+    setUpdatingStatus(true)
+    try {
+      const res = await customersApi.reinstate(selected.db_id, resetStrikesOnReinstate)
+      const updated = res.data?.data
+      if (updated) {
+        setSelected((prev) => (prev ? { ...prev, ...updated } : prev))
+      }
+      setResetStrikesOnReinstate(false)
+      await reloadCustomers()
+    } catch (err) {
+      alert(err?.response?.data?.message || 'Failed to reinstate customer.')
+    } finally {
+      setUpdatingStatus(false)
+    }
+  }
 
   const sortRef = useRef(null)
   const dateRef = useRef(null)
@@ -292,7 +352,7 @@ export default function CustomerManagement() {
         />
         <FilterSelect
           value={status}
-          options={['All Status', 'ACTIVE', 'INACTIVE']}
+          options={['All Status', 'ACTIVE', 'INACTIVE', 'BLOCKLISTED']}
           open={openFilter === 'status'}
           onToggle={() => setOpenFilter((v) => (v === 'status' ? null : 'status'))}
           onSelect={(v) => {
@@ -344,7 +404,15 @@ export default function CustomerManagement() {
                   key={c.db_id || c.id || c.name}
                   className={c.status && c.status !== 'ACTIVE' ? 'cm-row-inactive' : ''}
                 >
-                  <td className="cm-name">{c.name}</td>
+                  <td className="cm-name">
+                    <div>{c.name}</div>
+                    {Number(c.no_show_count || 0) > 0 && (
+                      <span className={`cm-noshow-pill ${c.no_show_risk || 'warning'}`}>
+                        <LuTriangleAlert size={11} />
+                        {c.no_show_count} {c.no_show_count === 1 ? 'No-Show' : 'No-Shows'}
+                      </span>
+                    )}
+                  </td>
                   <td>{c.phone ? c.phone : <span className="cm-empty">Not provided yet</span>}</td>
                   <td className="cm-address-cell" title={c.address || undefined}>
                     {c.address ? c.address : <span className="cm-empty">Not provided yet</span>}
@@ -352,8 +420,16 @@ export default function CustomerManagement() {
                   <td>{c.registered || <span className="cm-empty">—</span>}</td>
                   <td>{c.orders}</td>
                   <td>
-                    <span className={`cm-badge ${c.status === 'ACTIVE' ? 'active' : 'inactive'}`}>
-                      {c.status}
+                    <span
+                      className={`cm-badge ${
+                        c.is_blocklisted || c.status === 'BLOCKLISTED'
+                          ? 'blocklisted'
+                          : c.status === 'ACTIVE'
+                            ? 'active'
+                            : 'inactive'
+                      }`}
+                    >
+                      {c.is_blocklisted || c.status === 'BLOCKLISTED' ? 'BLOCKLISTED' : c.status}
                     </span>
                   </td>
                   <td style={{ textAlign: 'right' }}>
@@ -433,8 +509,20 @@ export default function CustomerManagement() {
                 <div className="cm-profile-info">
                   <div className="cm-profile-name-row">
                     <span className="cm-profile-name">{selected.name}</span>
-                    <span className={`cm-badge ${selected.status === 'ACTIVE' ? 'active' : 'inactive'}`}>
-                      {selected.status === 'ACTIVE' ? 'Active' : 'Inactive'}
+                    <span
+                      className={`cm-badge ${
+                        selected.is_blocklisted || selected.status === 'BLOCKLISTED'
+                          ? 'blocklisted'
+                          : selected.status === 'ACTIVE'
+                            ? 'active'
+                            : 'inactive'
+                      }`}
+                    >
+                      {selected.is_blocklisted || selected.status === 'BLOCKLISTED'
+                        ? 'Blocklisted'
+                        : selected.status === 'ACTIVE'
+                          ? 'Active'
+                          : 'Inactive'}
                     </span>
                   </div>
                   <div className="cm-profile-meta">
@@ -525,6 +613,99 @@ export default function CustomerManagement() {
                       <span>{selected.rider_rating_text || 'No ratings yet'}</span>
                     </span>
                   </div>
+                </div>
+              </div>
+
+              {/* No-Show Accountability & Blocklist Controls */}
+              <div className="cm-modal-section">
+                <div className="cm-section-head">
+                  <h3 style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <LuShieldAlert size={16} color={selected.is_blocklisted ? '#B91C1C' : '#D97706'} />
+                    No-Show Accountability (3-Strike Policy)
+                  </h3>
+                  <span className={`cm-noshow-pill ${selected.no_show_risk || 'warning'}`} style={{ marginTop: 0 }}>
+                    {Number(selected.no_show_count || 0)} / 3 Strikes
+                  </span>
+                </div>
+
+                <div className={`cm-blocklist-box${!selected.is_blocklisted && !selected.no_show_count ? ' ok' : ''}`}>
+                  <div style={{ fontSize: '13px', color: '#374151', lineHeight: 1.45 }}>
+                    {selected.is_blocklisted ? (
+                      <>
+                        <strong style={{ color: '#991B1B' }}>Account Blocklisted:</strong>{' '}
+                        {selected.blocklist_reason || 'Restricted from placing new orders due to repeated no-shows.'}
+                        {selected.blocklisted_at && (
+                          <div style={{ fontSize: '11.5px', color: '#6B7280', marginTop: 2 }}>
+                            Blocklisted on {selected.blocklisted_at}
+                          </div>
+                        )}
+                      </>
+                    ) : Number(selected.no_show_count || 0) >= 2 ? (
+                      <>
+                        <strong style={{ color: '#B91C1C' }}>High Risk ({selected.no_show_count} strikes):</strong>{' '}
+                        Staff must confirm by call before preparing orders. One more confirmed no-show automatically blocklists this customer.
+                      </>
+                    ) : Number(selected.no_show_count || 0) === 1 ? (
+                      <>
+                        <strong style={{ color: '#B45309' }}>Warning (1 strike):</strong>{' '}
+                        Future orders display a confirmation call reminder for store staff.
+                      </>
+                    ) : (
+                      <span>No delivery no-show incidents recorded for this customer.</span>
+                    )}
+                    {selected.last_no_show_at && (
+                      <div style={{ fontSize: '11.5px', color: '#6B7280', marginTop: 2 }}>
+                        Latest no-show: {selected.last_no_show_at}
+                      </div>
+                    )}
+                  </div>
+
+                  {selected.is_blocklisted ? (
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '12.5px', color: '#374151', cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={resetStrikesOnReinstate}
+                          onChange={(e) => setResetStrikesOnReinstate(e.target.checked)}
+                        />
+                        Reset no-show strike count to 0
+                      </label>
+                      <button
+                        type="button"
+                        className="cm-blocklist-btn reinstate"
+                        disabled={updatingStatus}
+                        onClick={handleReinstateCustomer}
+                      >
+                        {updatingStatus ? 'Reinstating...' : 'Reinstate Customer'}
+                      </button>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <input
+                        type="text"
+                        value={blockReason}
+                        onChange={(e) => setBlockReason(e.target.value)}
+                        placeholder="Optional reason for blocklisting..."
+                        style={{
+                          flex: 1,
+                          minWidth: '180px',
+                          padding: '7px 10px',
+                          borderRadius: '8px',
+                          border: '1px solid #D1D5DB',
+                          fontSize: '12.5px',
+                          fontFamily: 'inherit',
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="cm-blocklist-btn danger"
+                        disabled={updatingStatus}
+                        onClick={handleBlocklistCustomer}
+                      >
+                        {updatingStatus ? 'Saving...' : 'Blocklist Customer'}
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
 
