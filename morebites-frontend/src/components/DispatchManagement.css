@@ -180,6 +180,10 @@
   background-color: #EF4444;
 }
 
+.dp-status-pill.no-show-pending {
+  background-color: #D97706;
+}
+
 /* Assign Rider Button */
 .dp-btn-assign {
   height: 34px;

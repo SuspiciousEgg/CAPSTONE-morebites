@@ -37,9 +37,11 @@ export function statusStep(status) {
     case "Picked Up":
       return 2;
     case "Out for Delivery":
+    case "No-Show Pending":
       return 3;
     case "Delivered":
     case "Completed":
+    case "No-Show":
       return 4;
     default:
       return 1;

@@ -122,7 +122,9 @@ export default function OutForDeliveryScreen() {
     [closeSheet, openSheet],
   );
 
-  const currentStep = statusStep(order?.status || tracking?.status || "Out for Delivery");
+  const currentStep = statusStep(
+    tracking?.raw_status || tracking?.status || order?.status || "Out for Delivery"
+  );
 
   useEffect(() => {
     reload();

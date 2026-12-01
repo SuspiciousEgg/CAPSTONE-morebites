@@ -244,7 +244,8 @@ export default function HomeScreen() {
         (order) =>
           order.status !== "Delivered" &&
           order.status !== "Completed" &&
-          order.status !== "Cancelled",
+          order.status !== "Cancelled" &&
+          order.status !== "No-Show",
       ),
     [orders],
   );

@@ -45,7 +45,7 @@ export default function OrderDetailsScreen() {
           : "Continue →";
 
   const continueOrder = () => {
-    if (!order || isDelivered || isCancelled) return;
+    if (!order || isDelivered || isCancelled || isNoShow) return;
     const params = {
       id: String(order.id || orderId),
       dbId: String(dbId),
@@ -64,11 +64,10 @@ export default function OrderDetailsScreen() {
       router.push({ pathname: "/(driver)/pickup-confirmed", params });
       return;
     }
-    if (order.status === "Out for Delivery") {
+    if (order.status === "Out for Delivery" || order.status === "No-Show Pending") {
       router.push({ pathname: "/(driver)/out-for-delivery", params });
       return;
     }
-    router.push({ pathname: "/(driver)/confirm-delivery", params });
   };
 
   return (

@@ -93,15 +93,15 @@ function renderCustomerRiskBadge(order) {
   }
   if (count >= 2 || risk === 'high_risk') {
     return (
-      <span className="om-customer-risk-badge high_risk" title="2+ prior no-shows — call customer to confirm before cooking">
-        <LuTriangleAlert size={11} /> {count} Prior No-Shows — Confirm Required
+      <span className="om-customer-risk-badge high_risk" title="2+ prior no-shows. Call customer to confirm before cooking">
+        <LuTriangleAlert size={11} /> {count} Prior No-Shows (Confirm Required)
       </span>
     )
   }
   if (count === 1 || risk === 'warning') {
     return (
-      <span className="om-customer-risk-badge warning" title="1 prior no-show — call customer to confirm">
-        <LuTriangleAlert size={11} /> 1 Prior No-Show — Confirm Call
+      <span className="om-customer-risk-badge warning" title="1 prior no-show. Call customer to confirm">
+        <LuTriangleAlert size={11} /> 1 Prior No-Show (Confirm Call)
       </span>
     )
   }
@@ -1329,7 +1329,7 @@ function NoShowReviewModal({
                 onClick={onResume}
                 disabled={saving}
               >
-                {saving ? 'Updating...' : 'Customer Reached — Resume Delivery'}
+                {saving ? 'Updating...' : 'Customer Reached: Resume Delivery'}
               </button>
             )}
             <button
@@ -2056,9 +2056,10 @@ export default function OrderManagement({ onDispatchOrder } = {}) {
               View No-Show Photo
             </button>
           )}
-          {['Preparing', 'Ready', 'Assigned', 'Picked Up', 'Out for Delivery', 'No-Show Pending'].includes(
-            rowMenuOrder.status,
-          ) && (
+          {rowMenuOrder.type === 'Online Order' &&
+            ['Assigned', 'Picked Up', 'Out for Delivery', 'No-Show Pending'].includes(
+              rowMenuOrder.status,
+            ) && (
             <button
               type="button"
               className="om-row-action-cancel"

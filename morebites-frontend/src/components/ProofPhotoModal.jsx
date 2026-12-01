@@ -26,7 +26,6 @@ export default function ProofPhotoModal({ proof, onClose }) {
     <div
       className="proof-lightbox-backdrop"
       role="presentation"
-      onClick={onClose}
     >
       <div
         className="proof-lightbox-dialog"
