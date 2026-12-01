@@ -8,9 +8,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Customer extends Model
 {
+    public const NO_SHOW_BLOCKLIST_THRESHOLD = 3;
+
     protected $fillable = [
         'user_id', 'customer_code', 'full_name', 'phone', 'email', 'password',
-        'delivery_address', 'status', 'registered_at',
+        'delivery_address', 'status', 'no_show_count', 'last_no_show_at',
+        'is_blocklisted', 'blocklisted_at', 'blocklist_reason', 'registered_at',
         'loyalty_points', 'points_expire_at',
     ];
 
@@ -20,7 +23,32 @@ class Customer extends Model
             'registered_at' => 'datetime',
             'loyalty_points' => 'integer',
             'points_expire_at' => 'datetime',
+            'no_show_count' => 'integer',
+            'last_no_show_at' => 'datetime',
+            'is_blocklisted' => 'boolean',
+            'blocklisted_at' => 'datetime',
         ];
+    }
+
+    public function isBlocklisted(): bool
+    {
+        return (bool) $this->is_blocklisted || strtoupper((string) $this->status) === 'BLOCKLISTED';
+    }
+
+    public function noShowRiskLevel(): string
+    {
+        if ($this->isBlocklisted()) {
+            return 'blocklisted';
+        }
+        $count = (int) ($this->no_show_count ?? 0);
+        if ($count >= 2) {
+            return 'high_risk';
+        }
+        if ($count === 1) {
+            return 'warning';
+        }
+
+        return 'none';
     }
 
     public function user(): BelongsTo

@@ -141,12 +141,12 @@ export default function OrderTrackingScreen() {
   const isPreparing =
     (rawStatus === "Preparing" || currentStatus === "Preparing" || Boolean(tracking?.is_preparing)) &&
     !isRiderAccepted &&
-    !["Ready", "Assigned", "Delivered", "Completed", "Cancelled"].includes(rawStatus);
+    !["Ready", "Assigned", "Delivered", "Completed", "Cancelled", "No-Show"].includes(rawStatus);
 
   // Live driver location polling (every 3000ms while order is active)
   useEffect(() => {
     if (!dbId) return undefined;
-    const isCompleted = ["Delivered", "Completed", "Cancelled"].includes(currentStatus);
+    const isCompleted = ["Delivered", "Completed", "Cancelled", "No-Show"].includes(currentStatus);
     if (isCompleted) return undefined;
 
     let cancelled = false;

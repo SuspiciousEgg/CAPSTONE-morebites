@@ -42,7 +42,7 @@ class OrderController extends Controller
      */
     public function index(Request $request)
     {
-        $query = Order::query()->with(['items', 'driver'])->latest();
+        $query = Order::query()->with(['items', 'driver', 'customer'])->latest();
 
         if ($status = $request->query('status')) {
             if ($status !== 'All') {
@@ -275,6 +275,10 @@ class OrderController extends Controller
         ]);
 
         $user = $request->user();
+        if ($data['status'] === 'No-Show') {
+            return $this->confirmNoShow($request, $order);
+        }
+
         if ($data['status'] === 'Cancelled') {
             if ($user && in_array(strtolower($user->role), ['customer', 'driver'], true)) {
                 return response()->json([
@@ -285,19 +289,19 @@ class OrderController extends Controller
 
             // Cancelling twice is a no-op
             if ($order->status === 'Cancelled') {
-                return response()->json(['data' => $this->transform($order->load('items'))]);
+                return response()->json(['data' => $this->transform($order->load(['items', 'driver', 'customer']))]);
             }
 
-            if (in_array($order->status, ['Completed', 'Delivered'], true)) {
+            if (in_array($order->status, ['Completed', 'Delivered', 'No-Show'], true)) {
                 return response()->json([
-                    'message' => 'Completed orders cannot be cancelled.',
-                    'errors' => ['status' => ['Completed orders cannot be cancelled.']],
+                    'message' => 'Completed or no-show orders cannot be cancelled.',
+                    'errors' => ['status' => ['Completed or no-show orders cannot be cancelled.']],
                 ], 422);
             }
-        } elseif ($order->status === 'Cancelled') {
+        } elseif (in_array($order->status, ['Cancelled', 'No-Show'], true)) {
             return response()->json([
-                'message' => 'Cancelled orders cannot be reopened or updated.',
-                'errors' => ['status' => ['Cancelled orders cannot be reopened or updated.']],
+                'message' => 'Closed orders cannot be reopened or updated.',
+                'errors' => ['status' => ['Closed orders cannot be reopened or updated.']],
             ], 422);
         }
 
@@ -338,7 +342,158 @@ class OrderController extends Controller
             ]);
         }
 
-        return response()->json(['data' => $this->transform($order->load('items'))]);
+        return response()->json(['data' => $this->transform($order->fresh()->load(['items', 'driver', 'customer']))]);
+    }
+
+    /**
+     * Confirm a customer No-Show (either after rider's No-Show Pending report or directly by staff).
+     *
+     * Rules:
+     * - Does NOT restock cooked inventory (food has already been prepared/dispatched).
+     * - Does NOT credit loyalty points and does NOT mark COD orders as Paid.
+     * - Increments customer.no_show_count and enforces the 3-strike rule:
+     *     1st strike -> Warning badge on future orders
+     *     2nd strike -> High-Risk confirmation required badge
+     *     3rd strike -> Automatic customer blocklist (can be reinstated by Owner/Admin)
+     */
+    public function confirmNoShow(Request $request, Order $order)
+    {
+        $user = $request->user();
+        if ($user && in_array(strtolower($user->role), ['customer', 'driver'], true)) {
+            return response()->json([
+                'message' => 'Only staff can confirm customer no-shows.',
+            ], 403);
+        }
+
+        if ($order->status === 'No-Show') {
+            return response()->json([
+                'message' => 'Order is already marked as No-Show.',
+                'data' => $this->transform($order->load(['items', 'driver', 'customer'])),
+            ]);
+        }
+
+        if (in_array($order->status, ['Completed', 'Delivered', 'Cancelled'], true)) {
+            return response()->json([
+                'message' => 'Completed or cancelled orders cannot be marked as No-Show.',
+            ], 422);
+        }
+
+        $data = $request->validate([
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $actor = $user?->name ?: 'Staff';
+        $autoBlocklisted = false;
+        $strikeCount = null;
+
+        DB::transaction(function () use ($order, $user, $data, $actor, &$autoBlocklisted, &$strikeCount) {
+            /** @var Order $lockedOrder */
+            $lockedOrder = Order::query()->lockForUpdate()->findOrFail($order->id);
+            if ($lockedOrder->status === 'No-Show') {
+                return;
+            }
+
+            $notes = trim((string) ($data['notes'] ?? ''));
+            $finalNotes = $notes !== ''
+                ? $notes
+                : ($lockedOrder->no_show_notes ?: 'Customer no-show confirmed by staff.');
+
+            $lockedOrder->update([
+                'status' => 'No-Show',
+                'no_show_confirmed_at' => now(),
+                'no_show_confirmed_by' => $user?->id,
+                'no_show_notes' => $finalNotes,
+                'payment_status' => $lockedOrder->payment_status === 'Paid' ? 'Paid' : 'Unpaid',
+            ]);
+
+            // Intentionally do NOT call InventoryDeductionService::restockForOrder()
+            // because prepared/dispatched food cannot be returned to raw ingredient stock.
+
+            if ($lockedOrder->customer_id) {
+                /** @var Customer|null $customer */
+                $customer = Customer::query()->lockForUpdate()->find($lockedOrder->customer_id);
+                if ($customer) {
+                    $newCount = (int) ($customer->no_show_count ?? 0) + 1;
+                    $strikeCount = $newCount;
+                    $customerUpdates = [
+                        'no_show_count' => $newCount,
+                        'last_no_show_at' => now(),
+                    ];
+
+                    if ($newCount >= Customer::NO_SHOW_BLOCKLIST_THRESHOLD && ! $customer->isBlocklisted()) {
+                        $customerUpdates['is_blocklisted'] = true;
+                        $customerUpdates['status'] = 'BLOCKLISTED';
+                        $customerUpdates['blocklisted_at'] = now();
+                        $customerUpdates['blocklist_reason'] = "Automatically blocklisted after {$newCount} confirmed no-show orders (latest: {$lockedOrder->order_code}).";
+                        $autoBlocklisted = true;
+                    }
+
+                    $customer->update($customerUpdates);
+
+                    if ($autoBlocklisted) {
+                        ActivityLog::query()->create([
+                            'actor' => 'System',
+                            'action' => "Auto-blocklisted customer {$customer->full_name} ({$customer->customer_code}) after {$newCount} no-shows",
+                        ]);
+                    }
+                }
+            }
+
+            ActivityLog::query()->create([
+                'actor' => $actor,
+                'action' => "Confirmed No-Show on {$lockedOrder->order_code} ({$finalNotes})",
+            ]);
+        });
+
+        $fresh = $order->fresh()->load(['items', 'driver', 'customer']);
+        Notification::createOrderNotification($fresh);
+
+        return response()->json([
+            'message' => $autoBlocklisted
+                ? 'No-Show confirmed. Customer has reached 3 strikes and was automatically blocklisted.'
+                : 'No-Show confirmed. Ingredients remain deducted as unrecovered loss.',
+            'auto_blocklisted' => $autoBlocklisted,
+            'customer_no_show_count' => $strikeCount,
+            'data' => $this->transform($fresh),
+        ]);
+    }
+
+    /**
+     * Resume a delivery that was flagged as No-Show Pending (e.g., store staff reached the customer).
+     */
+    public function resumeDelivery(Request $request, Order $order)
+    {
+        $user = $request->user();
+        if ($user && in_array(strtolower($user->role), ['customer', 'driver'], true)) {
+            return response()->json([
+                'message' => 'Only staff can resume a pending no-show delivery.',
+            ], 403);
+        }
+
+        if ($order->status !== 'No-Show Pending') {
+            return response()->json([
+                'message' => 'Only orders awaiting no-show review can be resumed.',
+            ], 422);
+        }
+
+        $order->update([
+            'status' => 'Out for Delivery',
+            'no_show_reported_at' => null,
+        ]);
+
+        $actor = $user?->name ?: 'Staff';
+        ActivityLog::query()->create([
+            'actor' => $actor,
+            'action' => "Resumed delivery for {$order->order_code} after no-show check (customer reached)",
+        ]);
+
+        $fresh = $order->fresh()->load(['items', 'driver', 'customer']);
+        Notification::createOrderNotification($fresh);
+
+        return response()->json([
+            'message' => 'Delivery resumed and rider has been notified.',
+            'data' => $this->transform($fresh),
+        ]);
     }
 
     public function menuOptions()
@@ -484,14 +639,23 @@ class OrderController extends Controller
             'Preparing' => 'Mark Ready',
             'Ready' => $isOnline ? ($o->driver_id ? 'Track' : 'Dispatch') : 'Complete',
             'Out for Delivery' => $isOnline ? 'Track' : 'View',
+            'No-Show Pending' => 'Review No-Show',
+            'No-Show' => 'View',
             'Completed' => 'View',
             default => 'View',
         };
+
+        $cust = $o->relationLoaded('customer') ? $o->customer : ($o->customer_id ? $o->customer()->first() : null);
 
         return [
             'id' => $o->order_code,
             'db_id' => $o->id,
             'customer' => $o->customer_name,
+            'customer_id' => $o->customer_id,
+            'customer_phone' => $cust?->phone,
+            'customer_no_show_count' => (int) ($cust?->no_show_count ?? 0),
+            'customer_no_show_risk' => $cust ? $cust->noShowRiskLevel() : 'none',
+            'customer_is_blocklisted' => $cust ? $cust->isBlocklisted() : false,
             'type' => $o->order_type,
             'items' => $itemsLabel,
             'items_list' => $o->items->map(fn ($i) => [
@@ -507,6 +671,12 @@ class OrderController extends Controller
             'price' => (float) $o->total,
             'status' => $o->status,
             'cancellation_reason' => $o->cancellation_reason,
+            'no_show_notes' => $o->no_show_notes,
+            'no_show_proof' => \App\Support\Media::url($o->no_show_proof),
+            'no_show_reported_at' => $o->no_show_reported_at?->toIso8601String(),
+            'no_show_reported_at_label' => \App\Support\ManilaTime::format($o->no_show_reported_at, 'M j, Y · g:i A'),
+            'no_show_confirmed_at' => $o->no_show_confirmed_at?->toIso8601String(),
+            'no_show_confirmed_at_label' => \App\Support\ManilaTime::format($o->no_show_confirmed_at, 'M j, Y · g:i A'),
             'inventory_deducted' => (bool) $o->inventory_deducted,
             'action' => $action,
             'address' => $o->delivery_address,

@@ -12,7 +12,9 @@ class Order extends Model
 
     protected $fillable = [
         'order_code', 'idempotency_key', 'customer_id', 'loyalty_customer_id', 'customer_name', 'order_type',
-        'total', 'points_used', 'points_discount', 'late_discount', 'delivery_fee', 'service_fee', 'status', 'cancellation_reason', 'inventory_deducted', 'order_date', 'payment_method', 'payment_status',
+        'total', 'points_used', 'points_discount', 'late_discount', 'delivery_fee', 'service_fee', 'status', 'cancellation_reason',
+        'no_show_reported_at', 'no_show_reported_by', 'no_show_notes', 'no_show_proof', 'no_show_confirmed_at', 'no_show_confirmed_by',
+        'inventory_deducted', 'order_date', 'payment_method', 'payment_status',
         'delivery_address', 'dest_lat', 'dest_lng', 'current_lat', 'current_lng', 'driver_id', 'assigned_at', 'delivered_at',
         'proof_of_delivery', 'delivery_minutes', 'estimated_delivery_minutes', 'late_minutes', 'late_discount_percent', 'delivery_distance_km', 'route_coordinates',
         'food_rating', 'food_comment', 'rider_rating', 'rider_comment', 'rated_at',
@@ -33,6 +35,8 @@ class Order extends Model
             'order_date' => 'date',
             'assigned_at' => 'datetime',
             'delivered_at' => 'datetime',
+            'no_show_reported_at' => 'datetime',
+            'no_show_confirmed_at' => 'datetime',
             'rated_at' => 'datetime',
             'customer_rating' => 'integer',
             'delivery_minutes' => 'integer',
@@ -66,6 +70,16 @@ class Order extends Model
     public function driver(): BelongsTo
     {
         return $this->belongsTo(User::class, 'driver_id');
+    }
+
+    public function noShowReporter(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'no_show_reported_by');
+    }
+
+    public function noShowConfirmer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'no_show_confirmed_by');
     }
 
     /**

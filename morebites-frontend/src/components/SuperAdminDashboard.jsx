@@ -165,6 +165,16 @@ const NOTIF_CONFIG = {
     tone: { bg: '#FEE2E2', color: '#EF4444' },
     label: 'Order Cancelled',
   },
+  order_no_show_pending: {
+    icon: LuTriangleAlert,
+    tone: { bg: '#FEF3C7', color: '#D97706' },
+    label: 'No-Show Review',
+  },
+  order_no_show: {
+    icon: LuShieldAlert,
+    tone: { bg: '#FEE2E2', color: '#B91C1C' },
+    label: 'Customer No-Show',
+  },
   rider_issue: {
     icon: LuTriangleAlert,
     tone: { bg: '#FEE2E2', color: '#DC2626' },

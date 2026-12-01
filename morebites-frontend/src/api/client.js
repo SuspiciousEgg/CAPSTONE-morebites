@@ -97,6 +97,8 @@ export const ordersApi = {
   create: (payload) => api.post('/orders', payload),
   updateStatus: (id, payload) =>
     api.patch(`/orders/${id}/status`, typeof payload === 'string' ? { status: payload } : payload),
+  confirmNoShow: (id, notes = '') => api.post(`/orders/${id}/confirm-no-show`, { notes }),
+  resumeDelivery: (id) => api.post(`/orders/${id}/resume-delivery`),
   menuOptions: () => api.get('/orders/menu-options'),
   lookupLoyalty: (phone) => api.get('/orders/lookup-loyalty', { params: { phone } }),
 }
@@ -204,6 +206,9 @@ export const gasExpensesApi = {
 export const customersApi = {
   list: (params) => api.get('/customers', { params }),
   show: (id) => api.get(`/customers/${id}`),
+  blocklist: (id, reason = '') => api.post(`/customers/${id}/blocklist`, { reason }),
+  reinstate: (id, reset_strikes = false) =>
+    api.post(`/customers/${id}/reinstate`, { reset_strikes }),
 }
 
 export const accountsApi = {

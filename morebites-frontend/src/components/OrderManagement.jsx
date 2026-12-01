@@ -39,6 +39,8 @@ const STATUS_OPTIONS = [
   'Preparing',
   'Ready',
   'Out for Delivery',
+  'No-Show Pending',
+  'No-Show',
   'Completed',
   'Cancelled',
 ]
@@ -71,10 +73,39 @@ function statusClass(status) {
     Preparing: 'preparing',
     Ready: 'ready',
     'Out for Delivery': 'delivery',
+    'No-Show Pending': 'no-show-pending',
+    'No-Show': 'no-show',
     Completed: 'completed',
     Cancelled: 'cancelled',
   }
   return map[status] || 'pending'
+}
+
+function renderCustomerRiskBadge(order) {
+  const count = Number(order?.customer_no_show_count || 0)
+  const risk = order?.customer_no_show_risk || 'none'
+  if (order?.customer_is_blocklisted || risk === 'blocklisted') {
+    return (
+      <span className="om-customer-risk-badge blocklisted" title="Customer account is blocklisted due to repeated no-shows">
+        <LuTriangleAlert size={11} /> Blocklisted ({count} No-Shows)
+      </span>
+    )
+  }
+  if (count >= 2 || risk === 'high_risk') {
+    return (
+      <span className="om-customer-risk-badge high_risk" title="2+ prior no-shows — call customer to confirm before cooking">
+        <LuTriangleAlert size={11} /> {count} Prior No-Shows — Confirm Required
+      </span>
+    )
+  }
+  if (count === 1 || risk === 'warning') {
+    return (
+      <span className="om-customer-risk-badge warning" title="1 prior no-show — call customer to confirm">
+        <LuTriangleAlert size={11} /> 1 Prior No-Show — Confirm Call
+      </span>
+    )
+  }
+  return null
 }
 
 function FilterSelect({ value, options, open, onToggle, onSelect, menuRef }) {
@@ -1166,6 +1197,155 @@ function CancelOrderModal({ order, onClose, onConfirm, saving }) {
   )
 }
 
+function NoShowReviewModal({
+  order,
+  onClose,
+  onConfirm,
+  onResume,
+  onViewProof,
+  saving,
+}) {
+  const [notes, setNotes] = useState(order?.no_show_notes || '')
+  const isPendingReview = order?.status === 'No-Show Pending'
+  const currentStrikes = Number(order?.customer_no_show_count || 0)
+  const nextStrike = order?.customer_id ? currentStrikes + 1 : null
+  const willBlocklist = nextStrike !== null && nextStrike >= 3
+
+  function handleSubmit(e) {
+    e.preventDefault()
+    onConfirm(notes.trim())
+  }
+
+  return (
+    <div className="om-modal-backdrop" role="presentation">
+      <div
+        className="om-detail-modal"
+        style={{ maxWidth: '520px' }}
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+      >
+        <div className="om-detail-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <LuTriangleAlert size={20} color="#DC2626" />
+            {isPendingReview ? `Review Rider No-Show Report (${order.id})` : `Mark Order as No-Show (${order.id})`}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#6B7280' }}
+            aria-label="Close"
+          >
+            <LuX size={18} />
+          </button>
+        </div>
+
+        <div className={`om-noshow-info-box${isPendingReview ? ' pending' : ''}`}>
+          <strong>Customer:</strong> {order.customer}
+          {order.customer_phone ? ` (${order.customer_phone})` : ''} · <strong>Total:</strong> {peso(order.price)}
+          <br />
+          {isPendingReview && order.no_show_reported_at_label && (
+            <>
+              <strong>Reported by Rider:</strong> {order.driver_name || 'Rider'} on {order.no_show_reported_at_label}
+              <br />
+            </>
+          )}
+          <span>
+            Confirming No-Show keeps cooked ingredients deducted (<strong>no restock</strong>) and logs {peso(order.price)} as unrecovered No-Show Loss in Reports.
+          </span>
+          {nextStrike !== null && (
+            <div style={{ marginTop: '6px', fontWeight: 600 }}>
+              {willBlocklist
+                ? `Strike ${nextStrike} of 3: Confirming will automatically BLOCKLIST this customer from placing new orders.`
+                : `This will record Strike ${nextStrike} of 3 for this customer.`}
+            </div>
+          )}
+        </div>
+
+        {order.no_show_proof && (
+          <div style={{ marginBottom: '12px' }}>
+            <div className="om-proof-heading" style={{ marginBottom: '6px' }}>
+              <LuCamera size={14} /> Rider Location / Gate Proof Photo
+            </div>
+            <button
+              type="button"
+              className="om-proof-thumb-btn"
+              onClick={() =>
+                onViewProof({
+                  url: order.no_show_proof,
+                  orderId: order.id,
+                  customer: order.customer,
+                  rider: order.driver_name,
+                  deliveredAt: order.no_show_reported_at_label || null,
+                })
+              }
+            >
+              <img
+                src={resolveMediaUrl(order.no_show_proof)}
+                alt={`No-show proof for ${order.id}`}
+                className="om-proof-thumb"
+                style={{ maxHeight: '180px', objectFit: 'cover' }}
+              />
+              <span className="om-proof-zoom-pill">
+                <LuZoomIn size={13} /> Click to enlarge
+              </span>
+            </button>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit}>
+          <div className="om-cancel-field-group">
+            <label className="om-cancel-field-label" htmlFor="om-noshow-notes">
+              Verification Notes
+            </label>
+            <textarea
+              id="om-noshow-notes"
+              className="om-cancel-textarea"
+              rows={3}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="e.g. Store called customer twice, no answer after rider waited 15 minutes..."
+              maxLength={1000}
+            />
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'flex-end',
+              flexWrap: 'wrap',
+              gap: '8px',
+              marginTop: '18px',
+            }}
+          >
+            <button type="button" className="menu-modal-btn cancel" onClick={onClose} disabled={saving}>
+              Close
+            </button>
+            {isPendingReview && (
+              <button
+                type="button"
+                className="om-noshow-btn-resume"
+                onClick={onResume}
+                disabled={saving}
+              >
+                {saving ? 'Updating...' : 'Customer Reached — Resume Delivery'}
+              </button>
+            )}
+            <button
+              type="submit"
+              className="menu-modal-btn confirm-archive"
+              disabled={saving}
+            >
+              {saving ? 'Saving...' : 'Confirm No-Show'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
+}
+
 export default function OrderManagement({ onDispatchOrder } = {}) {
   const [orders, setOrders] = useState([])
   const [serverStats, setServerStats] = useState(null)
@@ -1183,6 +1363,8 @@ export default function OrderManagement({ onDispatchOrder } = {}) {
   const [proofPreview, setProofPreview] = useState(null)
   const [cancelTarget, setCancelTarget] = useState(null)
   const [cancelling, setCancelling] = useState(false)
+  const [noShowTarget, setNoShowTarget] = useState(null)
+  const [savingNoShow, setSavingNoShow] = useState(false)
   const [updatingOrderId, setUpdatingOrderId] = useState(null)
   const [orderError, setOrderError] = useState('')
   const [actionError, setActionError] = useState('')
@@ -1386,8 +1568,61 @@ export default function OrderManagement({ onDispatchOrder } = {}) {
     }
   }
 
+  async function handleConfirmNoShow(notes) {
+    if (!noShowTarget?.db_id) return
+    setSavingNoShow(true)
+    setActionError('')
+    ordersMutationVersionRef.current += 1
+    try {
+      const { data } = await ordersApi.confirmNoShow(noShowTarget.db_id, notes)
+      const updated = data?.data || data
+      if (updated?.db_id) {
+        setOrders((prev) => prev.map((o) => (o.db_id === noShowTarget.db_id ? updated : o)))
+        setViewOrder((prev) => (prev && prev.db_id === noShowTarget.db_id ? updated : prev))
+      }
+      setNoShowTarget(null)
+      window.dispatchEvent(new Event('mb:order-updated'))
+      loadOrders({ force: true }).catch(console.error)
+      if (data?.auto_blocklisted) {
+        alert(data.message || 'No-Show confirmed and customer was automatically blocklisted (3 strikes).')
+      }
+    } catch (err) {
+      console.error(err)
+      alert(err?.response?.data?.message || 'Failed to confirm customer no-show.')
+    } finally {
+      setSavingNoShow(false)
+    }
+  }
+
+  async function handleResumeDelivery() {
+    if (!noShowTarget?.db_id) return
+    setSavingNoShow(true)
+    setActionError('')
+    ordersMutationVersionRef.current += 1
+    try {
+      const { data } = await ordersApi.resumeDelivery(noShowTarget.db_id)
+      const updated = data?.data || data
+      if (updated?.db_id) {
+        setOrders((prev) => prev.map((o) => (o.db_id === noShowTarget.db_id ? updated : o)))
+        setViewOrder((prev) => (prev && prev.db_id === noShowTarget.db_id ? updated : prev))
+      }
+      setNoShowTarget(null)
+      window.dispatchEvent(new Event('mb:order-updated'))
+      loadOrders({ force: true }).catch(console.error)
+    } catch (err) {
+      console.error(err)
+      alert(err?.response?.data?.message || 'Failed to resume delivery.')
+    } finally {
+      setSavingNoShow(false)
+    }
+  }
+
   async function handleAction(order, actionOverride = null) {
     const action = actionOverride || order.action
+    if (action === 'Review No-Show') {
+      setNoShowTarget(order)
+      return
+    }
     if (action === 'Dispatch') {
       if (typeof onDispatchOrder === 'function') {
         onDispatchOrder(order)
@@ -1641,10 +1876,14 @@ export default function OrderManagement({ onDispatchOrder } = {}) {
                         ? 'Dispatch'
                         : o.action
                     const isDispatch = effectiveAction === 'Dispatch'
+                    const isReviewNoShow = effectiveAction === 'Review No-Show'
                     return (
                     <tr key={o.id}>
                       <td className="om-id-cell">{o.id}</td>
-                      <td className="om-customer-cell">{o.customer}</td>
+                      <td className="om-customer-cell">
+                        <div>{o.customer}</div>
+                        {renderCustomerRiskBadge(o)}
+                      </td>
                       <td className="om-type-cell">{o.type}</td>
                       <td className="om-items-cell">{o.items}</td>
                       <td className="om-total-cell">{peso(o.price)}</td>
@@ -1655,18 +1894,29 @@ export default function OrderManagement({ onDispatchOrder } = {}) {
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         <div className="om-actions-cell">
-                          {['Confirm', 'Mark Ready', 'Complete', 'Dispatch'].includes(effectiveAction) && (
+                          {['Confirm', 'Mark Ready', 'Complete', 'Dispatch', 'Review No-Show'].includes(effectiveAction) && (
                             <button
                               type="button"
-                              className={`om-primary-action-btn${isDispatch ? ' dispatch' : ''}`}
-                              disabled={!isDispatch && updatingOrderId === o.db_id}
+                              className={`om-primary-action-btn${isDispatch ? ' dispatch' : ''}${isReviewNoShow ? ' review-no-show' : ''}`}
+                              disabled={!isDispatch && !isReviewNoShow && updatingOrderId === o.db_id}
                               onClick={() => handleAction(o, effectiveAction)}
-                              title={isDispatch ? 'Go to Dispatch to assign a rider' : undefined}
+                              title={
+                                isDispatch
+                                  ? 'Go to Dispatch to assign a rider'
+                                  : isReviewNoShow
+                                    ? 'Review rider no-show proof and confirm or resume delivery'
+                                    : undefined
+                              }
                             >
                               {isDispatch ? (
                                 <>
                                   <LuBike size={14} />
                                   <span>Dispatch</span>
+                                </>
+                              ) : isReviewNoShow ? (
+                                <>
+                                  <LuTriangleAlert size={14} />
+                                  <span>Review No-Show</span>
                                 </>
                               ) : updatingOrderId === o.db_id ? (
                                 'Updating...'
@@ -1675,23 +1925,24 @@ export default function OrderManagement({ onDispatchOrder } = {}) {
                               )}
                             </button>
                           )}
-                          {!['Confirm', 'Mark Ready', 'Complete', 'Dispatch'].includes(effectiveAction) &&
-                            o.proof_of_delivery && (
+                          {!['Confirm', 'Mark Ready', 'Complete', 'Dispatch', 'Review No-Show'].includes(effectiveAction) &&
+                            (o.proof_of_delivery || o.no_show_proof) && (
                               <button
                                 type="button"
                                 className="om-proof-action-btn"
                                 onClick={() =>
                                   setProofPreview({
-                                    url: o.proof_of_delivery,
+                                    url: o.proof_of_delivery || o.no_show_proof,
                                     orderId: o.id,
                                     customer: o.customer,
                                     rider: o.driver_name,
                                     deliveredAt:
                                       o.delivered_at_label ||
+                                      o.no_show_reported_at_label ||
                                       (o.delivered_at ? formatManilaDateTime(o.delivered_at) : null),
                                   })
                                 }
-                                title="View proof of delivery photo uploaded by rider"
+                                title={o.no_show_proof && !o.proof_of_delivery ? 'View rider no-show proof photo' : 'View proof of delivery photo uploaded by rider'}
                               >
                                 <LuCamera size={13} />
                                 <span>View Photo</span>
@@ -1788,7 +2039,38 @@ export default function OrderManagement({ onDispatchOrder } = {}) {
               View Delivery Photo
             </button>
           )}
-          {!['Completed', 'Cancelled'].includes(rowMenuOrder.status) && (
+          {rowMenuOrder.no_show_proof && (
+            <button
+              type="button"
+              onClick={() => {
+                setProofPreview({
+                  url: rowMenuOrder.no_show_proof,
+                  orderId: rowMenuOrder.id,
+                  customer: rowMenuOrder.customer,
+                  rider: rowMenuOrder.driver_name,
+                  deliveredAt: rowMenuOrder.no_show_reported_at_label || null,
+                })
+                closeRowMenu()
+              }}
+            >
+              View No-Show Photo
+            </button>
+          )}
+          {['Preparing', 'Ready', 'Assigned', 'Picked Up', 'Out for Delivery', 'No-Show Pending'].includes(
+            rowMenuOrder.status,
+          ) && (
+            <button
+              type="button"
+              className="om-row-action-cancel"
+              onClick={() => {
+                setNoShowTarget(rowMenuOrder)
+                closeRowMenu()
+              }}
+            >
+              {rowMenuOrder.status === 'No-Show Pending' ? 'Review No-Show' : 'Mark as No-Show'}
+            </button>
+          )}
+          {!['Completed', 'Cancelled', 'No-Show'].includes(rowMenuOrder.status) && (
             <button
               type="button"
               className="om-row-action-cancel"
@@ -1801,6 +2083,18 @@ export default function OrderManagement({ onDispatchOrder } = {}) {
             </button>
           )}
         </RowActionMenuPopup>
+      )}
+
+      {/* No-Show Review / Confirmation Modal */}
+      {noShowTarget && (
+        <NoShowReviewModal
+          order={noShowTarget}
+          onClose={() => setNoShowTarget(null)}
+          onConfirm={handleConfirmNoShow}
+          onResume={handleResumeDelivery}
+          onViewProof={(proof) => setProofPreview(proof)}
+          saving={savingNoShow}
+        />
       )}
 
       {/* Cancel Order Modal */}
@@ -1862,13 +2156,29 @@ export default function OrderManagement({ onDispatchOrder } = {}) {
                   </dd>
                 </div>
               )}
+              {(viewOrder.status === 'No-Show' || viewOrder.status === 'No-Show Pending' || viewOrder.no_show_notes) && (
+                <div className="full">
+                  <dt>No-Show Report</dt>
+                  <dd style={{ color: '#B91C1C', fontWeight: 500 }}>
+                    {viewOrder.no_show_notes || 'Customer no-show recorded.'}
+                    {viewOrder.no_show_confirmed_at_label && (
+                      <div style={{ fontSize: '11.5px', color: '#6B7280', marginTop: '2px' }}>
+                        Confirmed: {viewOrder.no_show_confirmed_at_label}
+                      </div>
+                    )}
+                  </dd>
+                </div>
+              )}
               <div>
                 <dt>Customer</dt>
                 <dd>
-                  {viewOrder.customer}
-                  {viewOrder.loyalty_customer_id && (
-                    <span className="om-loyalty-member-tag">Loyalty Member</span>
-                  )}
+                  <div>
+                    {viewOrder.customer}
+                    {viewOrder.loyalty_customer_id && (
+                      <span className="om-loyalty-member-tag">Loyalty Member</span>
+                    )}
+                  </div>
+                  {renderCustomerRiskBadge(viewOrder)}
                 </dd>
               </div>
               <div>
@@ -2027,7 +2337,61 @@ export default function OrderManagement({ onDispatchOrder } = {}) {
               </div>
             )}
 
+            {viewOrder.no_show_proof && (
+              <div className="om-proof-section">
+                <div className="om-proof-heading">
+                  <LuCamera size={14} /> Rider No-Show Proof Photo
+                </div>
+                <div className="om-proof-card">
+                  <button
+                    type="button"
+                    className="om-proof-thumb-btn"
+                    onClick={() =>
+                      setProofPreview({
+                        url: viewOrder.no_show_proof,
+                        orderId: viewOrder.id,
+                        customer: viewOrder.customer,
+                        rider: viewOrder.driver_name,
+                        deliveredAt: viewOrder.no_show_reported_at_label || null,
+                      })
+                    }
+                  >
+                    <img
+                      src={resolveMediaUrl(viewOrder.no_show_proof)}
+                      alt={`No-show proof for ${viewOrder.id}`}
+                      className="om-proof-thumb"
+                    />
+                    <span className="om-proof-zoom-pill">
+                      <LuZoomIn size={13} /> Click to enlarge
+                    </span>
+                  </button>
+                  <div className="om-proof-caption">
+                    <span>
+                      Uploaded by <strong>{viewOrder.driver_name || 'Delivery Rider'}</strong>
+                    </span>
+                    {viewOrder.no_show_reported_at_label && (
+                      <span>{viewOrder.no_show_reported_at_label}</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
             <div className="om-detail-foot">
+              {viewOrder.status === 'No-Show Pending' && (
+                <button
+                  type="button"
+                  className="om-primary-action-btn review-no-show"
+                  style={{ marginRight: 'auto' }}
+                  onClick={() => {
+                    const target = viewOrder
+                    setViewOrder(null)
+                    setNoShowTarget(target)
+                  }}
+                >
+                  Review No-Show
+                </button>
+              )}
               <button
                 type="button"
                 className="om-btn-ghost"

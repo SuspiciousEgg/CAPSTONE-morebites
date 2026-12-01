@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\ActivityLog;
 use App\Models\Customer;
 use App\Support\Media;
 use Illuminate\Http\Request;
@@ -22,7 +23,13 @@ class CustomerController extends Controller
 
         if ($status = $request->query('status')) {
             if ($status !== 'All Status') {
-                $query->where('status', $status);
+                if (strtoupper($status) === 'BLOCKLISTED') {
+                    $query->where(function ($q) {
+                        $q->where('is_blocklisted', true)->orWhere('status', 'BLOCKLISTED');
+                    });
+                } else {
+                    $query->where('status', $status);
+                }
             }
         }
         if ($search = $request->query('search')) {
@@ -42,9 +49,13 @@ class CustomerController extends Controller
             'meta' => [
                 'stats' => [
                     'total' => (clone $base)->count(),
-                    'active' => (clone $base)->where('status', 'ACTIVE')->count(),
+                    'active' => (clone $base)->where('status', 'ACTIVE')->where('is_blocklisted', false)->count(),
                     'new_month' => (clone $base)->where('registered_at', '>=', \App\Support\ManilaTime::startOfMonthUtc())->count(),
                     'frequent' => (clone $base)->withCount('orders')->get()->filter(fn ($c) => $c->orders_count >= 15)->count(),
+                    'flagged' => (clone $base)->where('no_show_count', '>', 0)->count(),
+                    'blocklisted' => (clone $base)->where(function ($q) {
+                        $q->where('is_blocklisted', true)->orWhere('status', 'BLOCKLISTED');
+                    })->count(),
                 ],
             ],
         ]);
@@ -73,6 +84,75 @@ class CustomerController extends Controller
                 ...$this->transform($customer),
                 'order_history' => $history,
             ],
+        ]);
+    }
+
+    public function blocklist(Request $request, Customer $customer)
+    {
+        $user = $request->user();
+        if (! $user || ! in_array($user->role, ['super_admin', 'admin'], true)) {
+            abort(403, 'Only the Owner or Admin can blocklist customer accounts.');
+        }
+
+        $data = $request->validate([
+            'reason' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $reason = trim((string) ($data['reason'] ?? ''));
+        if ($reason === '') {
+            $reason = $customer->no_show_count > 0
+                ? "Blocklisted due to {$customer->no_show_count} no-show delivery incident(s)."
+                : 'Blocklisted by store management.';
+        }
+
+        $customer->update([
+            'is_blocklisted' => true,
+            'status' => 'BLOCKLISTED',
+            'blocklisted_at' => now(),
+            'blocklist_reason' => $reason,
+        ]);
+
+        ActivityLog::query()->create([
+            'actor' => $user->name ?: 'Owner',
+            'action' => "Blocklisted customer {$customer->full_name} ({$customer->customer_code}): {$reason}",
+        ]);
+
+        return response()->json([
+            'message' => 'Customer has been blocklisted and can no longer place new orders.',
+            'data' => $this->transform($customer->fresh()->load('user')),
+        ]);
+    }
+
+    public function reinstate(Request $request, Customer $customer)
+    {
+        $user = $request->user();
+        if (! $user || ! in_array($user->role, ['super_admin', 'admin'], true)) {
+            abort(403, 'Only the Owner or Admin can reinstate customer accounts.');
+        }
+
+        $resetStrikes = (bool) $request->boolean('reset_strikes', false);
+
+        $updates = [
+            'is_blocklisted' => false,
+            'status' => 'ACTIVE',
+            'blocklisted_at' => null,
+            'blocklist_reason' => null,
+        ];
+        if ($resetStrikes) {
+            $updates['no_show_count'] = 0;
+            $updates['last_no_show_at'] = null;
+        }
+
+        $customer->update($updates);
+
+        ActivityLog::query()->create([
+            'actor' => $user->name ?: 'Owner',
+            'action' => "Reinstated customer {$customer->full_name} ({$customer->customer_code})".($resetStrikes ? ' (strikes reset)' : ''),
+        ]);
+
+        return response()->json([
+            'message' => 'Customer account has been reinstated.',
+            'data' => $this->transform($customer->fresh()->load('user')),
         ]);
     }
 
@@ -110,7 +190,13 @@ class CustomerController extends Controller
             'orders' => $c->orders_count ?? $c->orders()->count(),
             'spent' => (float) ($c->orders_sum_total ?? 0),
             'lastOrder' => \App\Support\ManilaTime::format($last?->created_at, 'M d, Y') ?? '-',
-            'status' => $c->status,
+            'status' => $c->isBlocklisted() ? 'BLOCKLISTED' : $c->status,
+            'no_show_count' => (int) ($c->no_show_count ?? 0),
+            'no_show_risk' => $c->noShowRiskLevel(),
+            'last_no_show_at' => \App\Support\ManilaTime::format($c->last_no_show_at, 'M d, Y h:i A'),
+            'is_blocklisted' => $c->isBlocklisted(),
+            'blocklisted_at' => \App\Support\ManilaTime::format($c->blocklisted_at, 'M d, Y h:i A'),
+            'blocklist_reason' => $c->blocklist_reason,
             'rider_rating_avg' => $ratingAvg !== null ? round($ratingAvg, 1) : null,
             'rider_rating_count' => $ratingCount,
             'rider_rating_text' => $ratingText,

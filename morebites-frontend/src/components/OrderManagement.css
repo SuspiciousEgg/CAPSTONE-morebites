@@ -438,6 +438,89 @@
   background-color: #EF4444;
 }
 
+.om-status-badge.no-show-pending {
+  background-color: #D97706;
+}
+
+.om-status-badge.no-show {
+  background-color: #991B1B;
+}
+
+.om-primary-action-btn.review-no-show {
+  background: #DC2626;
+}
+
+.om-primary-action-btn.review-no-show:hover:not(:disabled) {
+  background: #B91C1C;
+}
+
+.om-customer-risk-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.om-customer-risk-badge.warning {
+  background: #FEF3C7;
+  color: #B45309;
+  border: 1px solid #FDE68A;
+}
+
+.om-customer-risk-badge.high_risk {
+  background: #FEE2E2;
+  color: #B91C1C;
+  border: 1px solid #FECACA;
+}
+
+.om-customer-risk-badge.blocklisted {
+  background: #7F1D1D;
+  color: #FFFFFF;
+}
+
+.om-noshow-info-box {
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin: 12px 0;
+  font-size: 13px;
+  color: #7F1D1D;
+  line-height: 1.45;
+}
+
+.om-noshow-info-box.pending {
+  background: #FFFBEB;
+  border-color: #FDE68A;
+  color: #92400E;
+}
+
+.om-noshow-btn-resume {
+  padding: 9px 16px;
+  border-radius: 8px;
+  border: 1px solid #16A34A;
+  background: #F0FDF4;
+  color: #15803D;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.om-noshow-btn-resume:hover:not(:disabled) {
+  background: #DCFCE7;
+}
+
+.om-noshow-btn-resume:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 /* Actions Cell */
 .om-actions-cell {
   display: inline-flex;

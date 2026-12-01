@@ -7,6 +7,7 @@ import {
   ActivityIndicator,
   Alert,
   Animated,
+  Image,
   KeyboardAvoidingView,
   Modal,
   PanResponder,
@@ -23,6 +24,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { driverApi, onSessionTerminated } from "../src/api/client";
 import DeliveryMap from "../src/components/DeliveryMap";
 import { formatPeso, statusStep, useDriverOrder } from "../src/hooks/useDriverOrder";
+import { pickImage } from "../src/utils/pickImage";
 
 const FONT = "Plus Jakarta Sans";
 const STEPS = ["Assigned", "Picked up", "Out for delivery", "Delivered"];
@@ -52,6 +54,10 @@ export default function OutForDeliveryScreen() {
   const [lastReportedIncident, setLastReportedIncident] = useState(null);
   const [ackModalVisible, setAckModalVisible] = useState(false);
   const [incidentAcknowledged, setIncidentAcknowledged] = useState(false);
+  const [noShowModalVisible, setNoShowModalVisible] = useState(false);
+  const [noShowNotes, setNoShowNotes] = useState("");
+  const [noShowPhoto, setNoShowPhoto] = useState(null);
+  const [submittingNoShow, setSubmittingNoShow] = useState(false);
   const params = useLocalSearchParams();
   const orderId = Array.isArray(params.id) ? params.id[0] : params.id || "";
   const dbId = Array.isArray(params.dbId) ? params.dbId[0] : params.dbId;
@@ -154,8 +160,16 @@ export default function OutForDeliveryScreen() {
 
   const isCompletedRef = useRef(false);
   const currentOrderStatus = order?.status || tracking?.status || "";
-  const isDelivered = ["Delivered", "Completed", "Cancelled"].includes(currentOrderStatus);
-  const isCancelled = currentOrderStatus === "Cancelled";
+  const isNoShowPending = currentOrderStatus === "No-Show Pending";
+  const isNoShowConfirmed = currentOrderStatus === "No-Show";
+  const isDelivered = [
+    "Delivered",
+    "Completed",
+    "Cancelled",
+    "No-Show",
+    "No-Show Pending",
+  ].includes(currentOrderStatus);
+  const isCancelled = currentOrderStatus === "Cancelled" || isNoShowConfirmed;
 
   useEffect(() => {
     if (isDelivered) {
@@ -366,6 +380,57 @@ export default function OutForDeliveryScreen() {
     setSelectedIssueCategory("");
     setOtherIssueNotes("");
     setIssueModalVisible(true);
+  };
+
+  const openNoShowModal = () => {
+    setNoShowNotes("");
+    setNoShowPhoto(null);
+    setNoShowModalVisible(true);
+  };
+
+  const closeNoShowModal = () => {
+    if (submittingNoShow) return;
+    setNoShowModalVisible(false);
+  };
+
+  const pickNoShowProofPhoto = async () => {
+    const selected = await pickImage({
+      aspect: [4, 3],
+      quality: 0.5,
+      allowsEditing: true,
+    });
+    if (selected?.uri) {
+      setNoShowPhoto(selected);
+    }
+  };
+
+  const submitNoShowReport = async () => {
+    if (!dbId || submittingNoShow) return;
+    const trimmed = noShowNotes.trim();
+    if (!trimmed) {
+      Alert.alert(
+        "Notes Required",
+        "Please describe your delivery attempt (e.g., waited 10+ mins, called customer with no answer).",
+      );
+      return;
+    }
+    setSubmittingNoShow(true);
+    try {
+      await driverApi.reportNoShow(dbId, trimmed, noShowPhoto);
+      setNoShowModalVisible(false);
+      setNoShowNotes("");
+      setNoShowPhoto(null);
+      await reload();
+      loadTracking();
+      Alert.alert(
+        "No-Show Reported",
+        "Store staff has been notified to verify the customer no-show. Please wait for confirmation before leaving.",
+      );
+    } catch (err) {
+      Alert.alert("Report Failed", err.message || "Could not submit no-show report.");
+    } finally {
+      setSubmittingNoShow(false);
+    }
   };
 
   const reportedList = Array.isArray(order?.reported_issues) ? order.reported_issues : [];
@@ -601,6 +666,39 @@ export default function OutForDeliveryScreen() {
           </Text>
         </TouchableOpacity>
       </View>
+
+      {isNoShowPending ? (
+        <View style={styles.noShowStatusBanner}>
+          <Ionicons name="time-outline" size={18} color="#B45309" />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.noShowStatusTitle}>No-Show Pending Staff Review</Text>
+            <Text style={styles.noShowStatusSub}>
+              Store staff has been notified to verify with the customer.
+            </Text>
+          </View>
+        </View>
+      ) : isNoShowConfirmed ? (
+        <View style={[styles.noShowStatusBanner, styles.noShowStatusBannerConfirmed]}>
+          <Ionicons name="close-circle-outline" size={18} color="#B91C1C" />
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.noShowStatusTitle, { color: "#991B1B" }]}>
+              No-Show Confirmed by Staff
+            </Text>
+            <Text style={[styles.noShowStatusSub, { color: "#991B1B" }]}>
+              This delivery is closed. You may return to the store.
+            </Text>
+          </View>
+        </View>
+      ) : !isDelivered ? (
+        <TouchableOpacity
+          style={styles.reportNoShowButton}
+          activeOpacity={0.8}
+          onPress={openNoShowModal}
+        >
+          <Ionicons name="person-remove-outline" size={17} color="#DC2626" />
+          <Text style={styles.reportNoShowButtonText}>Report Customer No-Show</Text>
+        </TouchableOpacity>
+      ) : null}
     </>
   );
 
@@ -757,11 +855,21 @@ export default function OutForDeliveryScreen() {
 
               <View style={styles.footer}>
                 <TouchableOpacity
-                  style={styles.completeButton}
+                  style={[
+                    styles.completeButton,
+                    (isNoShowPending || isNoShowConfirmed) && { opacity: 0.5, backgroundColor: "#9CA3AF" },
+                  ]}
                   activeOpacity={0.85}
+                  disabled={isNoShowPending || isNoShowConfirmed}
                   onPress={completeDelivery}
                 >
-                  <Text style={styles.completeButtonText}>Complete Delivery</Text>
+                  <Text style={styles.completeButtonText}>
+                    {isNoShowPending
+                      ? "Awaiting Staff No-Show Review"
+                      : isNoShowConfirmed
+                        ? "Order Closed (No-Show)"
+                        : "Complete Delivery"}
+                  </Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -931,6 +1039,121 @@ export default function OutForDeliveryScreen() {
             </View>
           </Pressable>
         </Pressable>
+      </Modal>
+      {/* Report Customer No-Show Modal */}
+      <Modal
+        visible={noShowModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={closeNoShowModal}
+      >
+        <KeyboardAvoidingView
+          style={styles.issueModalKeyboardWrap}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+        >
+          <Pressable style={styles.issueModalBackdrop}>
+            <Pressable style={styles.issueModalCard} onPress={(e) => e.stopPropagation()}>
+              <Text style={styles.issueModalTitle}>Report Customer No-Show</Text>
+              <Text style={styles.issueModalSubtitle}>
+                Only submit after attempting to call/text the customer and waiting at the drop-off pin. Store staff will verify before closing the order.
+              </Text>
+
+              <ScrollView
+                style={styles.issueOptionsScroll}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+              >
+                <View style={styles.noShowPresetWrap}>
+                  {[
+                    "Waited 10+ mins, phone unreachable",
+                    "No one answered at gate / address",
+                    "Invalid address / customer not found",
+                  ].map((preset) => (
+                    <TouchableOpacity
+                      key={preset}
+                      style={[
+                        styles.noShowPresetChip,
+                        noShowNotes === preset && styles.noShowPresetChipActive,
+                      ]}
+                      activeOpacity={0.75}
+                      onPress={() => setNoShowNotes(preset)}
+                    >
+                      <Text
+                        style={[
+                          styles.noShowPresetText,
+                          noShowNotes === preset && styles.noShowPresetTextActive,
+                        ]}
+                      >
+                        {preset}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                <TextInput
+                  style={[styles.otherIssueInput, { marginTop: 10, minHeight: 84 }]}
+                  placeholder="Describe wait time, call attempts, and drop-off details..."
+                  placeholderTextColor="#9CA3AF"
+                  multiline
+                  maxLength={1000}
+                  value={noShowNotes}
+                  onChangeText={setNoShowNotes}
+                  textAlignVertical="top"
+                />
+
+                <View style={styles.noShowPhotoSection}>
+                  <TouchableOpacity
+                    style={styles.noShowPhotoBtn}
+                    activeOpacity={0.8}
+                    onPress={pickNoShowProofPhoto}
+                    disabled={submittingNoShow}
+                  >
+                    <Ionicons name="camera-outline" size={18} color="#DC2626" />
+                    <Text style={styles.noShowPhotoBtnText}>
+                      {noShowPhoto ? "Replace Gate / Location Photo" : "Attach Gate / Location Photo (Recommended)"}
+                    </Text>
+                  </TouchableOpacity>
+                  {noShowPhoto?.uri ? (
+                    <View style={styles.noShowPhotoPreviewWrap}>
+                      <Image source={{ uri: noShowPhoto.uri }} style={styles.noShowPhotoPreview} />
+                      <TouchableOpacity
+                        style={styles.noShowPhotoRemoveBtn}
+                        onPress={() => setNoShowPhoto(null)}
+                      >
+                        <Ionicons name="close-circle" size={22} color="#DC2626" />
+                      </TouchableOpacity>
+                    </View>
+                  ) : null}
+                </View>
+              </ScrollView>
+
+              <View style={[styles.ackActionsRow, { marginTop: 14 }]}>
+                <TouchableOpacity
+                  style={styles.ackCancelButton}
+                  activeOpacity={0.7}
+                  disabled={submittingNoShow}
+                  onPress={closeNoShowModal}
+                >
+                  <Text style={styles.ackCancelButtonText}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.ackConfirmButton,
+                    { backgroundColor: "#DC2626" },
+                    (!noShowNotes.trim() || submittingNoShow) && { opacity: 0.5 },
+                  ]}
+                  activeOpacity={0.85}
+                  disabled={!noShowNotes.trim() || submittingNoShow}
+                  onPress={submitNoShowReport}
+                >
+                  <Text style={styles.ackConfirmButtonText}>
+                    {submittingNoShow ? "Submitting..." : "Submit No-Show"}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </Pressable>
+          </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
@@ -1679,5 +1902,117 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "700",
     color: "#FFFFFF",
+  },
+  reportNoShowButton: {
+    marginTop: 10,
+    height: 44,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#FCA5A5",
+    backgroundColor: "#FEF2F2",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  reportNoShowButtonText: {
+    fontFamily: FONT,
+    fontSize: 13.5,
+    fontWeight: "700",
+    color: "#DC2626",
+  },
+  noShowStatusBanner: {
+    marginTop: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#FDE68A",
+    backgroundColor: "#FFFBEB",
+    padding: 12,
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+  },
+  noShowStatusBannerConfirmed: {
+    borderColor: "#FECACA",
+    backgroundColor: "#FEF2F2",
+  },
+  noShowStatusTitle: {
+    fontFamily: FONT,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#B45309",
+  },
+  noShowStatusSub: {
+    fontFamily: FONT,
+    fontSize: 12,
+    color: "#92400E",
+    marginTop: 2,
+  },
+  noShowPresetWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  noShowPresetChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    backgroundColor: "#F9FAFB",
+  },
+  noShowPresetChipActive: {
+    borderColor: "#DC2626",
+    backgroundColor: "#FEF2F2",
+  },
+  noShowPresetText: {
+    fontFamily: FONT,
+    fontSize: 11.5,
+    fontWeight: "600",
+    color: "#4B5563",
+  },
+  noShowPresetTextActive: {
+    color: "#B91C1C",
+  },
+  noShowPhotoSection: {
+    marginTop: 12,
+  },
+  noShowPhotoBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderColor: "#FCA5A5",
+    backgroundColor: "#FEF2F2",
+  },
+  noShowPhotoBtnText: {
+    fontFamily: FONT,
+    fontSize: 12.5,
+    fontWeight: "600",
+    color: "#DC2626",
+  },
+  noShowPhotoPreviewWrap: {
+    marginTop: 10,
+    position: "relative",
+    borderRadius: 10,
+    overflow: "hidden",
+  },
+  noShowPhotoPreview: {
+    width: "100%",
+    height: 150,
+    borderRadius: 10,
+    resizeMode: "cover",
+  },
+  noShowPhotoRemoveBtn: {
+    position: "absolute",
+    top: 6,
+    right: 6,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
   },
 });
